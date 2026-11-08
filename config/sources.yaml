@@ -1,0 +1,98 @@
+# Every dataset the pipeline uses (docs/spec.md §4).
+# Each entry needs: name, licence, and url or gee. Set `pulled` to the date you download it.
+
+hcp_rgph2024:
+  name: HCP RGPH 2024 results platform
+  url: https://resultats2024.rgphapps.ma
+  licence: "HCP: cite source and date"
+  level: commune and arrondissement
+  pulled: null
+  notes: "'Tableaux RGPH 2024' tab. Tangier arrondissements are separate zones (checked 2026-11-07)."
+
+hcp_rgph2014:
+  name: HCP RGPH 2014
+  url: https://www.hcp.ma
+  licence: "HCP: cite source and date"
+  level: commune
+  pulled: null
+  notes: "TODO: find the 2014 legal-population tables by arrondissement."
+
+hcp_cee2024:
+  name: HCP CEE 2024 (establishments)
+  url: https://resultats2024.rgphapps.ma
+  licence: "HCP: cite source and date"
+  level: commune
+  pulled: null
+  notes: "'CEE 2024' tab. Size classes are ranges: use midpoints."
+
+osm_geofabrik:
+  name: OpenStreetMap Morocco extract
+  url: https://download.geofabrik.de/africa/morocco-latest.osm.pbf
+  licence: ODbL (attribute OpenStreetMap contributors)
+  pulled: null
+  notes: Roads, footpaths, route=bus relations, highway=bus_stop.
+
+osm_overpass:
+  name: Overpass API (quick checks only)
+  url: https://overpass-api.de/api/interpreter
+  licence: ODbL (attribute OpenStreetMap contributors)
+  pulled: 2026-11-07
+  notes: "Tangier bbox: 99 route=bus relations (~50 line refs, operator Alsa), 883 bus stops."
+
+ms_buildings:
+  name: Microsoft Global ML Building Footprints
+  url: https://github.com/microsoft/GlobalMLBuildingFootprints
+  index: https://bfppub.blob.core.windows.net/%24web/2026-08-13/dataset-links.csv
+  quadkeys: ["033112113"] # Tangier
+  licence: ODbL
+  pulled: null
+  notes: "130,822 buildings in the Tangier tile; no height, no capture date (checked 2026-11-07)."
+
+ghsl_built_h:
+  name: GHSL built height 2018
+  gee: JRC/GHSL/P2023A/GHS_BUILT_H
+  licence: CC BY 4.0 (European Commission JRC)
+  pulled: null
+
+ghsl_built_v:
+  name: GHSL built volume
+  gee: JRC/GHSL/P2023A/GHS_BUILT_V
+  licence: CC BY 4.0 (European Commission JRC)
+  pulled: null
+
+ghsl_built_s:
+  name: GHSL built surface
+  gee: JRC/GHSL/P2023A/GHS_BUILT_S
+  licence: CC BY 4.0 (European Commission JRC)
+  pulled: null
+
+ghsl_pop:
+  name: GHSL population (cross-check only)
+  gee: JRC/GHSL/P2023A/GHS_POP
+  licence: CC BY 4.0 (European Commission JRC)
+  pulled: null
+
+dynamic_world:
+  name: Dynamic World land cover (growth label)
+  gee: GOOGLE/DYNAMICWORLD/V1
+  licence: CC BY 4.0
+  pulled: null
+
+copernicus_dem:
+  name: Copernicus DEM GLO-30 (slope)
+  gee: COPERNICUS/DEM/GLO30
+  licence: Copernicus DEM licence (free)
+  pulled: null
+
+oncf_timetables:
+  name: ONCF timetables (Tanger-Ville)
+  url: https://www.oncf.ma
+  licence: Public timetables (cite)
+  pulled: null
+
+alsa_lines:
+  name: Alsa Tanger published bus lines
+  url: null # TODO: operator's line list page
+  licence: Public information (cite)
+  pulled: null
+  notes: Used to check OSM bus coverage (spec §12, check 1).

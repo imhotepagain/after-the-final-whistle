@@ -1,0 +1,57 @@
+[project]
+name = "after-the-final-whistle"
+version = "0.1.0"
+description = "Datathon Data-Territoires 2026 (HCP): World Cup 2030 shuttle routes in Tangier that keep serving peri-urban districts afterwards"
+readme = "README.md"
+requires-python = "==3.11.*"
+dependencies = [
+    # tables and storage
+    "pandas>=2.2",
+    "pyarrow>=16",
+    "duckdb>=1.0",
+    "pyyaml>=6",
+    "requests>=2.32",
+    "rapidfuzz>=3",
+    # vector, raster, networks
+    "geopandas>=1.0",
+    "shapely>=2.0",
+    "rasterio>=1.3",
+    "rioxarray>=0.15",
+    "xarray>=2024.1",
+    "osmnx>=2.0",
+    "h3>=4.0",
+    "pandana>=0.7",
+    # Earth Engine
+    "earthengine-api>=1.0",
+    # models (scikit-learn includes HDBSCAN)
+    "scikit-learn>=1.4",
+    "lightgbm>=4.3",
+    "statsmodels>=0.14",
+    "ortools>=9.10",
+    # visuals and dashboard
+    "matplotlib>=3.8",
+    "streamlit>=1.35",
+    "pydeck>=0.9",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.5",
+    "ipykernel>=6",
+    "geemap>=0.32",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/after_whistle"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

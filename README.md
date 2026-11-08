@@ -18,7 +18,13 @@ The shuttles of a big event usually disappear with it. This project designs the 
 
 ## Quickstart
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/). On macOS, also install OpenMP, which LightGBM needs (Linux and Windows don't):
+
+```bash
+brew install libomp
+```
+
+Then:
 
 ```bash
 git clone https://github.com/imhotepagain/after-the-final-whistle.git
@@ -27,6 +33,8 @@ uv sync                           # creates .venv with Python 3.11 and all depen
 uv run earthengine authenticate   # once per person; needs a non-commercial Earth Engine project
 make test                         # config is valid and every stage imports
 ```
+
+The first `import osmnx` takes about a minute while matplotlib builds its font cache; it's a one-time wait.
 
 ## Layout
 

@@ -21,6 +21,13 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
+      # Keep the OpenStreetMap downloads between runs, so the check does not depend on
+      # their servers being up and does not load them for nothing.
+      - uses: actions/cache@v4
+        with:
+          path: data/raw/osm_cache
+          key: osm-${{ runner.os }}-${{ hashFiles('config/tangier.yaml', 'scripts/00_boundaries.py') }}
+          restore-keys: osm-${{ runner.os }}-
       - run: uv run ruff check scripts
       - name: Every script compiles
         run: uv run python -m compileall -q scripts

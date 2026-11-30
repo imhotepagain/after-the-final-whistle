@@ -12,7 +12,6 @@ runs work offline and give the same result. Delete data/raw/osm_bus.json to refr
 """
 
 import json
-import time
 
 import geopandas as gpd
 import matplotlib.pyplot as plt
@@ -21,19 +20,12 @@ import pandas as pd
 import requests
 from shapely.geometry import LineString, MultiLineString, Point
 
-from common import FIGURES, PROCESSED, RAW, load_config
+from common import FIGURES, PROCESSED, RAW, load_config, osm_download
 
 tangier = load_config()
 METRIC = tangier["crs"]["metric"]
 ox.settings.cache_folder = RAW / "osm_cache"
 
-# Public Overpass servers (the service that answers OpenStreetMap queries). They are
-# sometimes busy, so we try each in turn.
-SERVERS = [
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.private.coffee/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
-]
 BUS_FILE = RAW / "osm_bus.json"
 
 zones = gpd.read_parquet(PROCESSED / "zones.parquet")
@@ -49,22 +41,18 @@ def download_bus_data() -> dict:
     query = f"""[out:json][timeout:120];
         (relation["route"="bus"]({box}); node["highway"="bus_stop"]({box}););
         out body; >; out body qt;"""
-    for attempt in range(3):
-        for server in SERVERS:
-            try:
-                answer = requests.post(
-                    server,
-                    data={"data": query},
-                    headers={"User-Agent": "tangier-bus-network-script"},
-                    timeout=180,
-                )
-                if answer.ok:
-                    return answer.json()
-                print(f"  {server} answered {answer.status_code}, trying the next one")
-            except requests.RequestException as problem:
-                print(f"  {server} failed ({type(problem).__name__}), trying the next one")
-        time.sleep(20 * (attempt + 1))
-    raise SystemExit("No Overpass server answered. Try again in a few minutes.")
+
+    def ask(server):
+        answer = requests.post(
+            f"{server}/interpreter",
+            data={"data": query},
+            headers={"User-Agent": "tangier-bus-network-script"},
+            timeout=180,
+        )
+        answer.raise_for_status()
+        return answer.json()
+
+    return osm_download(ask)
 
 
 if BUS_FILE.exists():
@@ -146,7 +134,12 @@ if WALK_FILE.exists():
     walk = ox.load_graphml(WALK_FILE)
 else:
     print("Downloading the walking network from OpenStreetMap (a few minutes)...")
-    walk = ox.graph_from_polygon(area, network_type="walk")
+
+    def download_walk(server):
+        ox.settings.overpass_url = server
+        return ox.graph_from_polygon(area, network_type="walk")
+
+    walk = osm_download(download_walk)
     ox.save_graphml(walk, WALK_FILE)
 
 # 6. Merge tests (ticket #3): stop here, with the reason, if the data is not what we expect.

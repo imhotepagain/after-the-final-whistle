@@ -6,6 +6,7 @@ The shuttles of a big event usually disappear with it. This project designs the 
 
 - **Full spec:** [docs/spec.md](docs/spec.md)
 - **How we work** (calendar, roles, data rules, Git workflow): [docs/conventions.md](docs/conventions.md)
+- **How the jury evaluates us** (HCP's six criteria): [docs/evaluation-criteria.md](docs/evaluation-criteria.md)
 
 ## Team
 

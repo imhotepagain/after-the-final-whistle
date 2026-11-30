@@ -1,6 +1,6 @@
 # Team conventions
 
-How we work: calendar, roles, data rules, Git workflow and quality gates. The project itself is in [spec.md](spec.md).
+How we work: calendar, roles, data rules, Git workflow and quality gates. The project itself is in [spec.md](spec.md); the jury's six criteria are in [evaluation-criteria.md](evaluation-criteria.md).
 
 ---
 

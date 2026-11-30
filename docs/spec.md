@@ -250,13 +250,16 @@ Also reported: **jobs reachable within 45 min** by bus (CEE 2024 establishments 
 
 ## 11. How it scores on each jury criterion
 
-| Criterion | How P6 answers it |
-|---|---|
-| Territorial relevance | Tangier is a 2030 host city with fast peri-urban growth; the deserts are measured per neighbourhood |
-| Methodological rigour | HCP-calibrated population, clustering stability, temporal holdout, sensitivity grid, field check |
-| Decision value | A ranked set of shuttle routes with fan time, residents served and robustness |
-| Visuals / pitch | Pareto chart plus a map where the lines move as sliders change |
-| Originality / data combination | HCP census + satellite building growth + OSM network + unsupervised deserts + two-objective optimisation; "legacy-first" event planning |
+The six official criteria, in HCP's wording, are in [evaluation-criteria.md](evaluation-criteria.md).
+
+| # | Official criterion | How P6 answers it |
+|---|---|---|
+| 1 | Pertinence et impact territorial | Tangier is a 2030 host city in TTA with fast peri-urban growth; the deserts are measured per neighbourhood; fits *Urbanisation, habitat et mobilité* |
+| 2 | Rigueur méthodologique et cohérence | HCP-calibrated population, clustering stability, temporal holdout, sensitivity grid, field check (§7) |
+| 3 | Originalité et caractère innovant | HCP census + satellite building growth + OSM network + unsupervised deserts + two-objective optimisation; "legacy-first" event planning |
+| 4 | Faisabilité dans le cadre du Datathon | Public data only, each stage a separate module, a fallback for every data risk (§10), a working dashboard as the demo |
+| 5 | Valeur ajoutée pour l'aide à la décision | A ranked set of shuttle routes with fan time, residents served and robustness, for the transport authority, 2030 bodies, prefecture and Region (§8); the method reuses for any host city |
+| 6 | Qualité du livrable et du pitch final | Pareto chart plus a map where the lines move as sliders change; 3 timed rehearsals (§9) |
 
 ## 12. Day-1 go/no-go (2 Nov)
 

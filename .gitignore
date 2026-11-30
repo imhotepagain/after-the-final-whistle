@@ -1,8 +1,11 @@
-# Data: never committed (download with the ingest scripts)
+# Data: never committed (each script downloads or rebuilds its own)
 data/raw/*
-data/interim/*
 data/processed/*
 !data/*/.gitkeep
+# Exception: HCP figures read by hand from the platform (small, can't be re-downloaded by a script)
+!data/raw/hcp/
+data/raw/hcp/*
+!data/raw/hcp/rgph2024_zones.csv
 *.osm.pbf
 *.gz
 *.tif
@@ -23,10 +26,6 @@ __pycache__/
 .env
 .streamlit/secrets.toml
 *credentials*.json
-
-# Report build output
-reports/_output/
-reports/*.pdf
 
 # OS / editors
 .DS_Store

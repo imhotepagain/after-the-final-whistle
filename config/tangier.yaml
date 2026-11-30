@@ -1,0 +1,35 @@
+# Study area and units for Tangier (docs/spec.md §3).
+# To run another city, copy this file and change the values.
+
+region: Tanger-Tétouan-Al Hoceima
+prefecture: Tanger-Assilah
+
+crs:
+  storage: EPSG:4326 # store everything in WGS84
+  metric: EPSG:32630 # compute distances and areas in UTM 30N
+
+# Tangier urban area: lon_min, lat_min, lon_max, lat_max
+bbox: [-6.00, 35.68, -5.70, 35.83]
+
+# The zones we study: the 4 arrondissements of Tangier commune, plus the neighbouring
+# communes that lie mostly inside the bounding box (checked 30 Nov 2026).
+# Left: how the name starts in OpenStreetMap. Right: the name on HCP's RGPH 2024 platform.
+zones:
+  arrondissement de Bni Makada: Bni Makada
+  arrondissement de Charf-Mghogha: Mghogha
+  arrondissement de Charf-Souani: Souani
+  arrondissement de Tanger-Medina: Médina
+  Gueznaïa: Gueznaia
+  Laaouama: Laaouama
+  Al Bahraoyine: Al Bahraoyine # in Fahs-Anjra province; HCP spelling to confirm
+
+units:
+  cell_m: 100 # population and walking access
+  h3_resolution: 8 # "neighbourhood" for clustering (~0.7 km²)
+
+# Match-day anchors. TODO: fill coordinates from OSM / official sources.
+anchors:
+  stadium: {name: Grand Stade de Tanger, lon: null, lat: null}
+  station: {name: Tanger-Ville, lon: null, lat: null}
+  airport: {name: Ibn Battouta, lon: null, lat: null}
+  fan_zone: {name: scenario parameter, lon: null, lat: null}

@@ -2,83 +2,80 @@
 
 **Datathon Data-Territoires 2026 (HCP), theme *Urbanisation, habitat et mobilité*.**
 
-The shuttles of a big event usually disappear with it. This project designs the World Cup 2030 shuttle lines in Tangier for two jobs: carry fans on match days (stadium, station, airport, fan zone), then serve, every day, the peri-urban districts that grew without buses. It spreads HCP census population over buildings seen by satellite, finds transport deserts by clustering, forecasts growth to 2030, and picks the best set of routes for a given budget, trading match-day efficiency against legacy. Every assumption is tested over a range; only routes that stay on top in most cases are recommended.
+The shuttles of a big event usually disappear with it. This project plans the World Cup 2030 shuttle lines in Tangier for two jobs: carry fans on match days (station, airport, fan zone → stadium), then serve, every day, the outer districts that grew without buses. It puts HCP's 2024 census population on a 100 m grid, measures who lives far from a bus stop, generates shuttle routes through those districts, and compares what each route costs fans with how many residents it serves. Every assumption is tested over a range; only routes that stay on top in most cases are recommended.
 
-- **Full spec:** [docs/spec.md](docs/spec.md)
-- **How we work** (calendar, roles, data rules, Git workflow): [docs/conventions.md](docs/conventions.md)
+- **This week's plan** (what we build, who does what, day by day): [docs/plan.md](docs/plan.md)
+- **Full method** (the long version, beyond this week): [docs/spec.md](docs/spec.md)
+- **Team rules** (dates, data rules, Git): [docs/team-rules.md](docs/team-rules.md)
+- **How the jury scores us** (HCP's six criteria): [docs/jury-criteria.md](docs/jury-criteria.md)
 
 ## Team
 
-| Name | Role | GitHub |
+| Part | Name | GitHub |
 |---|---|---|
-| Bassim Belcheikh | | @imhotepagain |
-| | | |
-| | | |
-| | | |
+| A: Data and routes | Bassim Belcheikh | @imhotepagain |
+| B: Population and maps | | @salimhamine |
+| C: Analysis and scores | | |
 
-## Quickstart
+Bassim owns the repo. Parts are described in [docs/plan.md](docs/plan.md) §4.
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/). On macOS, also install OpenMP, which LightGBM needs (Linux and Windows don't):
+## Setup
 
-```bash
-brew install libomp
-```
-
-Then:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
 
 ```bash
 git clone https://github.com/imhotepagain/after-the-final-whistle.git
 cd after-the-final-whistle
-uv sync                           # creates .venv with Python 3.11 and all dependencies
-uv run earthengine authenticate   # once per person; needs a non-commercial Earth Engine project
-make test                         # config is valid and every stage imports
+uv sync
 ```
 
-The first `import osmnx` takes about a minute while matplotlib builds its font cache; it's a one-time wait.
+`uv sync` creates `.venv` with Python 3.11 and every library we use. The first `import osmnx` takes about a minute while matplotlib builds its font cache; it's a one-time wait.
 
-## Layout
+## What's in the repo
 
 ```text
-├── Makefile              # make ingest | features | model | app | all | test | lint
-├── pyproject.toml        # dependencies (uv.lock pins exact versions)
 ├── config/
-│   ├── territory.yaml    # study area, CRS, arrondissements, match-day anchors
-│   └── sources.yaml      # every dataset: URL / Earth Engine ID, licence, date pulled
-├── data/                 # raw/ interim/ processed/ — never committed
-├── docs/                 # spec + team conventions
-├── notebooks/            # exploration only
-├── reports/              # report, slides, figures
-├── src/after_whistle/
-│   ├── ingest/           # one script per source
-│   ├── features/         # population cells, networks, hexagon features
-│   ├── model/            # deserts, growth, routes, optimisation, sensitivity
-│   └── viz/              # Streamlit dashboard
-└── tests/
+│   ├── tangier.yaml      # study area, coordinates systems, arrondissements, anchors
+│   └── sources.yaml      # every dataset: link, licence, date pulled
+├── data/                 # raw/ and processed/ — never committed
+├── docs/                 # plan, full method, team rules, jury criteria
+├── figures/              # maps and charts for the report and slides
+├── notebooks/            # trying things out
+├── scripts/              # the numbered scripts below + common.py (shared folders and settings)
+├── Makefile              # make all | make lint
+└── pyproject.toml        # libraries (uv.lock pins exact versions)
 ```
 
-## Pipeline
+## Scripts
 
-Each stage is one module; run a single stage with `uv run python -m after_whistle.<module>`. All stages are stubs for now: pick one, branch, and replace its `main()`.
+Each script below is written by its owner this week; create the file when you start it. ✅ marks the ones that exist. Run one with `uv run python scripts/<name>`, or all of them in order with `make all`.
 
-| # | Module | Output | Owner |
-|---|---|---|---|
-| 1 | `ingest.hcp` | HCP population, age, employment, enrolment, IPM per commune and arrondissement | DATA |
-| 2 | `ingest.buildings` | Footprints (Microsoft), height and volume (GHSL), yearly built share (Dynamic World) | GEO |
-| 3 | `features.population` | Population per 100 m cell, summing to HCP totals | GEO |
-| 4 | `features.network` | Walk + bus + train network | DATA |
-| 5 | `features.hex` | Features per H3 neighbourhood | STAT |
-| 6 | `model.deserts` | Transport-desert clusters + stability | STAT |
-| 7 | `model.growth` | Population 2030 per hexagon (low / mid / high) | STAT |
-| 8 | `model.candidates` | Candidate stops and routes | DATA |
-| 9 | `model.matchday` | Buses needed and fan travel time per route | STAT |
-| 10 | `model.daily` | Daily potential users and jobs reachable per route | STAT |
-| 11 | `model.optimise` | Pareto front and best route set under budget | DATA |
-| 12 | `model.sensitivity` | Rank stability over the assumption grid | STAT |
-| 13 | `viz/app.py` | Dashboard (`make app`) | VIZ |
+| Script | What it produces | Owner |
+|---|---|---|
+| `00_boundaries.py` ✅ | Outlines of the 7 zones we study, with their HCP names | A |
+| `01_hcp_tables.py` ✅ | HCP 2024 figures per arrondissement and commune, joined to boundaries | A |
+| `02_bus_network.py` | Bus stops, bus lines and footpaths from OpenStreetMap | A |
+| `03_population_grid.py` | Population per 100 m cell, summing to HCP totals | B |
+| `04_walk_access.py` | Walking time to the nearest stop; residents beyond 5 / 10 / 15 minutes | C |
+| `05_hexagons.py` | One row per neighbourhood hexagon: density, growth, access, poverty index | B |
+| `06_deserts.py` | Neighbourhood types by clustering; the transport deserts | C |
+| `07_routes.py` | Candidate shuttle routes through the deserts | A |
+| `08_matchday_score.py` | Buses needed and fan travel time per route | A |
+| `09_daily_score.py` | Residents each route serves every day | C |
+| `10_stress_test.py` | Route ranking over all assumption combinations; trade-off chart | C |
+| `app.py` | Dashboard: map, trade-off chart, sliders | B |
 
-## Status (8 Nov 2026)
+Each script reads from `data/raw` or `data/processed` and writes to `data/processed` or `figures`:
 
-- ✅ RGPH 2024 is published by arrondissement for Tangier (Bni Makada, Mghogha, Souani, Médina).
-- ✅ OSM has the Alsa bus network: 99 route relations (~50 lines) and 883 stops. Still to compare with Alsa's official list.
-- ✅ Buildings: Google Open Buildings doesn't cover Morocco → Microsoft footprints + GHSL + Dynamic World.
-- ⏳ RGPH 2014 by arrondissement; match-day anchor coordinates; stadium capacity.
+```python
+from common import RAW, PROCESSED, FIGURES, load_config
+
+tangier = load_config()  # config/tangier.yaml
+```
+
+## Status (30 Nov 2026)
+
+- ✅ HCP's 2024 census is published for Tangier's 4 arrondissements (Bni Makada, Mghogha, Souani, Médina).
+- ✅ OpenStreetMap has the Alsa bus network (99 route relations, about 50 lines, 883 stops) and the boundaries of the arrondissements and communes.
+- ✅ Zone outlines and HCP 2024 figures are in for the 7 zones (1,395,900 residents). Bus network, population grid and the rest are still to do: see [docs/plan.md](docs/plan.md) §4.
+- ⏳ Still to find: stadium, station and airport coordinates; stadium capacity; Alsa's official line list.

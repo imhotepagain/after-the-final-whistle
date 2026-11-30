@@ -149,7 +149,23 @@ else:
     walk = ox.graph_from_polygon(area, network_type="walk")
     ox.save_graphml(walk, WALK_FILE)
 
-# 6. Save the tables and a map.
+# 6. Merge tests (ticket #3): stop here, with the reason, if the data is not what we expect.
+problems = []
+if len(stops) < 900:
+    problems.append(f"only {len(stops)} stops, expected at least 900")
+if lines.line.nunique() != 50:
+    problems.append(f"{lines.line.nunique()} line numbers, expected 50")
+if lines.geometry.is_empty.sum() > 2:
+    problems.append(f"{lines.geometry.is_empty.sum()} lines have no path, expected at most 2")
+if walk.number_of_nodes() <= 30_000:
+    problems.append(f"walking network has only {walk.number_of_nodes()} junctions")
+zones_without_stops = set(zones.zone) - set(stops.zone.dropna())
+if zones_without_stops:
+    problems.append(f"no stop found in: {sorted(zones_without_stops)}")
+if problems:
+    raise SystemExit("Bus network checks failed:\n- " + "\n- ".join(problems))
+
+# 7. Save the tables and a map.
 stops.to_parquet(PROCESSED / "bus_stops.parquet")
 lines.to_parquet(PROCESSED / "bus_lines.parquet")
 
@@ -166,7 +182,7 @@ ax.set_title(
 ax.set_axis_off()
 plt.savefig(FIGURES / "bus_network.png", dpi=150, bbox_inches="tight")
 
-# 7. A first look: how many stops each zone has for its population.
+# 8. A first look: how many stops each zone has for its population.
 hcp = pd.DataFrame(gpd.read_parquet(PROCESSED / "hcp_zones.parquet").drop(columns="geometry"))
 summary = hcp[["zone", "population", "area_km2"]].merge(
     stops.groupby("zone").size().rename("stops").reset_index(), on="zone", how="left"

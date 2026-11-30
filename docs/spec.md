@@ -1,8 +1,9 @@
 # P6: After the Final Whistle (La ligne d'après)
 
 **Theme on the form:** *Urbanisation, habitat et mobilité*, with disparities and peri-urbanisation as secondary angles
-**Shared frame:** [conventions.md](conventions.md) (calendar, roles, data rules, Git workflow)
+**Shared frame:** [team-rules.md](team-rules.md) (calendar, roles, data rules, Git workflow)
 **Status:** chosen. Team pre-selected by HCP on 6 Nov 2026. The kick-off visio is announced for the week of 9 Nov (it replaces the 2 Nov launch); HCP asks teams to start collecting data now. Keep the 4 Dec deliverable target until the visio confirms dates. Forum and final: 15 Dec, Tangier.
+**Update 30 Nov:** 4 Dec is confirmed and nothing was built yet, so this week we follow the cut-down [plan.md](plan.md). This spec stays as the full method; what we cut goes in the report's limits. The script names in §5 are from the first layout: the current ones are in the README.
 
 ---
 
@@ -250,7 +251,7 @@ Also reported: **jobs reachable within 45 min** by bus (CEE 2024 establishments 
 
 ## 11. How it scores on each jury criterion
 
-The six official criteria, in HCP's wording, are in [evaluation-criteria.md](evaluation-criteria.md).
+The six official criteria, in HCP's wording, are in [jury-criteria.md](jury-criteria.md).
 
 | # | Official criterion | How P6 answers it |
 |---|---|---|

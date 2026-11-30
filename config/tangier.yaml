@@ -1,4 +1,5 @@
-# Study area and units (docs/spec.md §3).
+# Study area and units for Tangier (docs/spec.md §3).
+# To run another city, copy this file and change the values.
 
 region: Tanger-Tétouan-Al Hoceima
 prefecture: Tanger-Assilah
@@ -34,7 +35,7 @@ units:
   cell_m: 100 # population and walking access
   h3_resolution: 8 # "neighbourhood" for clustering (~0.7 km²)
 
-# Match-day anchors. TODO: fill coordinates from OSM / official sources (spec §12, check 4).
+# Match-day anchors. TODO: fill coordinates from OSM / official sources.
 anchors:
   stadium: {name: Grand Stade de Tanger, lon: null, lat: null}
   station: {name: Tanger-Ville, lon: null, lat: null}

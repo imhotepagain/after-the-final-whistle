@@ -1,6 +1,5 @@
-# Data: never committed (download with the ingest scripts)
+# Data: never committed (each script downloads or rebuilds its own)
 data/raw/*
-data/interim/*
 data/processed/*
 !data/*/.gitkeep
 *.osm.pbf
@@ -23,10 +22,6 @@ __pycache__/
 .env
 .streamlit/secrets.toml
 *credentials*.json
-
-# Report build output
-reports/_output/
-reports/*.pdf
 
 # OS / editors
 .DS_Store

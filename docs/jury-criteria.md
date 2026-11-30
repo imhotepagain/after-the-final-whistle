@@ -2,7 +2,7 @@
 
 How HCP's jury evaluates projects throughout the datathon, from the organisers' slide *« Comment votre projet sera-t-il évalué ? »*. The slide lists six criteria and gives no weights. The French text below is the jury's wording; the English line under each is our gloss.
 
-Original slide: [img/hcp-evaluation-criteria.webp](img/hcp-evaluation-criteria.webp). How P6 answers each criterion: [spec §11](spec.md#11-how-it-scores-on-each-jury-criterion).
+Original slide: [jury-criteria-slide.webp](jury-criteria-slide.webp). How P6 answers each criterion: [spec §11](spec.md#11-how-it-scores-on-each-jury-criterion).
 
 ---
 

@@ -1,0 +1,115 @@
+# Every uncertain number of the project, in one place.
+#
+# Each entry has:  values  one value = fixed; several = tried in turn by the stress test
+#                  unit
+#                  basis   where the value or the range comes from
+#
+# The stress test runs every combination of the entries that have several values.
+# Scripts read these numbers with common.assumption_sets(); none is typed in a script.
+# "Study" below = TrackBest-3S diagnostic of Tangier's buses, from the operator's 2018-2019
+# data (config/sources.yaml, bus_line_list).
+
+# ---------------------------------------------------------------- match day
+
+fans_share_of_capacity:
+  values: [1.0]
+  unit: share of the stadium's seats that are filled
+  basis: A World Cup match is taken as sold out. Stadium capacity itself is in config/tangier.yaml.
+
+shuttle_share:
+  values: [0.2, 0.4, 0.6]
+  unit: share of fans who come by shuttle
+  basis: >
+    No official figure. Free shuttles ran for the 2025 Africa Cup but no passenger count
+    was published (docs/bus-data-check.md). The range is deliberately wide.
+
+origin_split:
+  values:
+    - {name: balanced, station: 0.30, centre: 0.35, park_and_ride: 0.25, airport: 0.10}
+    - {name: by rail, station: 0.50, centre: 0.25, park_and_ride: 0.15, airport: 0.10}
+    - {name: by car, station: 0.20, centre: 0.25, park_and_ride: 0.45, airport: 0.10}
+  unit: share of shuttle fans starting from each group of pick-up points (adds up to 1)
+  basis: >
+    No data: three scenarios. The groups follow the 2025 shuttles: the high-speed rail
+    station; the centre (Corniche, Place de la Ligue arabe, Place Faro); park-and-ride
+    (route de Rabat car park, Merkala). The airport had no shuttle in 2025; we add it.
+
+arrival_window_hours:
+  values: [3]
+  unit: hours before kick-off over which fans arrive
+  basis: >
+    In 2025 the shuttles started at 15:00 for a 20:00 kick-off; we assume most fans travel
+    in the last 3 hours. Not varied: buses needed is proportional to 1 / window, so a
+    2-hour window simply means 1.5 times the buses.
+
+bus_capacity:
+  values: [89]
+  unit: passengers per bus
+  basis: >
+    Study, page 19: the average vehicle of the fleet carries 89 (standard 12 m buses carry
+    89 to 118). The capacity of the 280 buses bought in 2025 is not published. Not varied:
+    buses needed is proportional to 1 / capacity.
+
+bus_speed_matchday_kmh:
+  values: [12, 15]
+  unit: km/h, average speed of a shuttle including stops
+  basis: >
+    Study, pages 22 and 30: urban lines average 15 km/h and the city is heavily congested
+    all day. 15 = a normal day; 12 = match-day traffic.
+
+layover_minutes:
+  values: [10]
+  unit: minutes a bus waits at each end before turning back
+  basis: Usual operating margin; our choice.
+
+# ---------------------------------------------------------------- routes
+
+detour_generate_minutes:
+  values: [15]
+  unit: minutes; the route generator drops any candidate adding more than this
+  basis: Equal to the largest value of detour_limit_minutes below.
+
+detour_limit_minutes:
+  values: [5, 10, 15]
+  unit: minutes a route may add for fans, compared with the direct route, and still qualify
+  basis: Our judgement of what fans accept; tried at three levels because it is a judgement.
+
+stop_spacing_m:
+  values: [400]
+  unit: metres between stops along a new route
+  basis: Usual spacing for urban bus stops; our choice.
+
+# ---------------------------------------------------------------- every day after
+
+walking_speed_kmh:
+  values: [4.5]
+  unit: km/h on foot
+  basis: Usual planning value for adults walking in a city.
+
+walk_threshold_minutes:
+  values: [5, 7, 10]
+  unit: minutes on foot; a resident within this time of a stop counts as served
+  basis: The usual 400 to 800 m catchment of a bus stop, at 4.5 km/h.
+
+pct_without_car:
+  values: [50, 65, 80]
+  unit: "% of residents living in a household without a car"
+  basis: >
+    No figure for Tangier on HCP's 2024 platform (checked 2026-11-30). Wide range on
+    purpose. It multiplies every route alike, so it changes the number of potential users
+    but not the order of the routes.
+
+school_age_share_of_under_15:
+  values: [0.6]
+  unit: share of residents under 15 who are of school age (6 to 14)
+  basis: Nine of the fifteen years of age; assumes ages are evenly spread.
+
+desert_growth_pct:
+  values: [0, 10, 25]
+  unit: "% more residents in transport-desert areas in 2030 than in 2024"
+  basis: >
+    HCP censuses. Tangier's four arrondissements grew from 947,952 residents in 2014 to
+    1,272,718 in 2024 (+34%); at that pace, six more years give +19%. Bni Makada alone
+    grew from 386,191 to 567,326 (+47%), which gives +26%. So 0 = no growth, 10 = half the
+    city's pace, 25 = Bni Makada's pace. The 2014 figures were found through a web search
+    of HCP's regional tables and still need confirming on hcp.ma.

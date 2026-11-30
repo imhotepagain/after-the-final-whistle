@@ -48,3 +48,14 @@ bus_line_list:
     2018-2019. Used to check OSM bus coverage (docs/bus-data-check.md): 42 of 44 lines present.
     Alsa was replaced by CTM-Transdev (Issal Tanger) in December 2025; no line list of the
     new operator was found.
+
+hcp_rgph2014:
+  name: HCP RGPH 2014, population by commune and arrondissement (Tanger-Tetouan-Al Hoceima)
+  url: https://www.hcp.ma/region-tanger/Resultats-RGPH-2014-par-commune-de-la-region-TTA_a316.html
+  licence: "HCP: cite source and date"
+  pulled: null
+  notes: >
+    Used only as the basis of the growth range in config/assumptions.yaml. Figures for the
+    four arrondissements (Bni Makada 386,191; Charf-Mghogha 201,122; Charf-Souani 117,557;
+    Tanger-Medina 243,082; total 947,952) were found through a web search on 2026-11-30 and
+    still need confirming on this page.

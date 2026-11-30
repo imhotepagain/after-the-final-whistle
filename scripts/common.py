@@ -3,6 +3,7 @@
 In a script:  from common import RAW, PROCESSED, load_config
 """
 
+import itertools
 import sys
 import time
 from pathlib import Path
@@ -52,3 +53,15 @@ def load_config(name: str = "tangier") -> dict:
     """Load config/<name>.yaml, e.g. "tangier" or "sources"."""
     with open(CONFIG / f"{name}.yaml", encoding="utf-8") as f:
         return yaml.safe_load(f)
+
+
+def assumption_sets() -> list[dict]:
+    """Every combination of the assumptions in config/assumptions.yaml.
+
+    Each item is one dict, e.g. {"shuttle_share": 0.4, "walk_threshold_minutes": 7, ...}.
+    Assumptions with a single value appear in every set with that value.
+    """
+    assumptions = load_config("assumptions")
+    names = list(assumptions)
+    choices = [assumptions[name]["values"] for name in names]
+    return [dict(zip(names, combination, strict=True)) for combination in itertools.product(*choices)]

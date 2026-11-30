@@ -36,6 +36,7 @@ uv sync
 ```text
 ├── config/
 │   ├── tangier.yaml      # study area, coordinates systems, arrondissements, anchors
+│   ├── assumptions.yaml  # every uncertain number, with its range and where it comes from
 │   └── sources.yaml      # every dataset: link, licence, date pulled
 ├── data/                 # raw/ and processed/ — never committed
 ├── docs/                 # plan, full method, team rules, jury criteria

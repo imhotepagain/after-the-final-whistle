@@ -1,4 +1,4 @@
-"""Quick checks of the repo itself: settings, the committed HCP file, and stray data.
+"""Quick checks of the repo itself: settings, assumptions, the committed HCP file, stray data.
 
 Runs in a few seconds and downloads nothing. The automatic check runs it on every pull
 request; you can run it yourself with:
@@ -9,7 +9,7 @@ request; you can run it yourself with:
 import csv
 import subprocess
 
-from common import RAW, ROOT, load_config
+from common import RAW, ROOT, assumption_sets, load_config
 
 # Residents of the 7 zones in HCP's 2024 census. Change it only if the study area changes.
 EXPECTED_POPULATION = 1_395_900
@@ -39,7 +39,26 @@ for name, source in load_config("sources").items():
     if source.get("pulled") and not source.get("url"):
         problems.append(f"config/sources.yaml: '{name}' is pulled but has no url")
 
-# 2. The committed HCP file still has every zone and the right total.
+# 2. The assumptions: each has values, a unit and a basis, and the stress test stays a sane size.
+assumptions = load_config("assumptions")
+for name, entry in assumptions.items():
+    if not isinstance(entry.get("values"), list) or not entry["values"]:
+        problems.append(f"config/assumptions.yaml: '{name}' needs a non-empty list of values")
+    for field in ("unit", "basis"):
+        if not str(entry.get(field) or "").strip():
+            problems.append(f"config/assumptions.yaml: '{name}' has no {field}")
+for split in assumptions["origin_split"]["values"]:
+    shares = [share for key, share in split.items() if key != "name"]
+    if abs(sum(shares) - 1) > 0.001:
+        problems.append(f"config/assumptions.yaml: origin split '{split['name']}' adds up to {sum(shares)}")
+if max(assumptions["detour_limit_minutes"]["values"]) > assumptions["detour_generate_minutes"]["values"][0]:
+    problems.append("config/assumptions.yaml: detour_limit_minutes goes beyond detour_generate_minutes")
+tested = {name: len(entry["values"]) for name, entry in assumptions.items() if len(entry["values"]) > 1}
+n_sets = len(assumption_sets())
+if not 100 <= n_sets <= 2000:
+    problems.append(f"config/assumptions.yaml: {n_sets} combinations; keep it between 100 and 2,000")
+
+# 3. The committed HCP file still has every zone and the right total.
 with open(RAW / "hcp" / "rgph2024_zones.csv", encoding="utf-8", newline="") as f:
     rows = list(csv.DictReader(f))
 population = {
@@ -55,7 +74,7 @@ if sum(population.values()) != EXPECTED_POPULATION:
         f"expected {EXPECTED_POPULATION:,}"
     )
 
-# 3. Nothing heavy and no data file is committed by mistake.
+# 4. Nothing heavy and no data file is committed by mistake.
 tracked = subprocess.run(
     ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
 ).stdout.splitlines()
@@ -69,3 +88,5 @@ for path in tracked:
 if problems:
     raise SystemExit("Repo checks failed:\n- " + "\n- ".join(problems))
 print(f"Repo checks passed: {len(zones)} zones, {EXPECTED_POPULATION:,} residents, {len(tracked)} files.")
+print(f"Assumptions: {len(assumptions)}, of which {len(tested)} are varied {tested}")
+print(f"Stress test size: {n_sets:,} combinations")

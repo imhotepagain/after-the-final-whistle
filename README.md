@@ -41,20 +41,26 @@ uv sync
 ├── docs/                 # plan, full method, team rules, jury criteria
 ├── figures/              # maps and charts for the report and slides
 ├── notebooks/            # trying things out
-├── scripts/              # the numbered scripts below + common.py (shared folders and settings)
-├── Makefile              # make all | make lint
+├── scripts/              # the numbered scripts below, run_all.py, common.py (shared folders and settings)
 └── pyproject.toml        # libraries (uv.lock pins exact versions)
 ```
 
 ## Scripts
 
-Each script below is written by its owner this week; create the file when you start it. ✅ marks the ones that exist. Run one with `uv run python scripts/<name>`, or all of them in order with `make all`.
+Each script below is written by its owner this week; create the file when you start it. ✅ marks the ones that exist. The same commands work on Windows, macOS and Linux:
+
+```bash
+uv run python scripts/run_all.py          # every script, in order
+uv run python scripts/run_all.py 00 01    # only those starting with 00 or 01
+uv run python scripts/02_bus_network.py   # one script
+uv run ruff check scripts                 # tidy-code check
+```
 
 | Script | What it produces | Owner |
 |---|---|---|
 | `00_boundaries.py` ✅ | Outlines of the 7 zones we study, with their HCP names | A |
 | `01_hcp_tables.py` ✅ | HCP 2024 figures per arrondissement and commune, joined to boundaries | A |
-| `02_bus_network.py` | Bus stops, bus lines and footpaths from OpenStreetMap | A |
+| `02_bus_network.py` ✅ | Bus stops with the lines that call there, bus lines, and the walking network | A |
 | `03_population_grid.py` | Population per 100 m cell, summing to HCP totals | B |
 | `04_walk_access.py` | Walking time to the nearest stop; residents beyond 5 / 10 / 15 minutes | C |
 | `05_hexagons.py` | One row per neighbourhood hexagon: density, growth, access, poverty index | B |
@@ -77,5 +83,5 @@ tangier = load_config()  # config/tangier.yaml
 
 - ✅ HCP's 2024 census is published for Tangier's 4 arrondissements (Bni Makada, Mghogha, Souani, Médina).
 - ✅ OpenStreetMap has the Alsa bus network (99 route relations, about 50 lines, 883 stops) and the boundaries of the arrondissements and communes.
-- ✅ Zone outlines and HCP 2024 figures are in for the 7 zones (1,395,900 residents). Bus network, population grid and the rest are still to do: see [docs/plan.md](docs/plan.md) §4.
+- ✅ Zone outlines and HCP 2024 figures are in for the 7 zones (1,395,900 residents). The bus network is in too: 50 lines, 963 stops, and the walking network. Population grid and the rest are still to do: see [docs/plan.md](docs/plan.md) §4.
 - ⏳ Still to find: stadium, station and airport coordinates; stadium capacity; Alsa's official line list.

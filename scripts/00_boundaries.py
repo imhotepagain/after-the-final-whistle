@@ -12,14 +12,19 @@ import geopandas as gpd
 import matplotlib.pyplot as plt
 import osmnx as ox
 
-from common import FIGURES, PROCESSED, RAW, load_config
+from common import FIGURES, PROCESSED, RAW, load_config, osm_download
 
 tangier = load_config()
 ox.settings.cache_folder = RAW / "osm_cache"
 
 # 1. Every administrative outline that touches the bounding box.
 #    In Morocco, OSM level 8 = commune and level 10 = arrondissement.
-outlines = ox.features_from_bbox(tuple(tangier["bbox"]), tags={"boundary": "administrative"})
+def download_outlines(server):
+    ox.settings.overpass_url = server
+    return ox.features_from_bbox(tuple(tangier["bbox"]), tags={"boundary": "administrative"})
+
+
+outlines = osm_download(download_outlines)
 outlines = outlines[outlines.geometry.type.isin(["Polygon", "MultiPolygon"])]
 outlines = outlines[outlines["admin_level"].isin(["8", "10"])]
 

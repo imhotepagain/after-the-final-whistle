@@ -6,14 +6,19 @@ hcp_rgph2024:
   url: https://resultats2024.rgphapps.ma
   licence: "HCP: cite source and date"
   level: commune and arrondissement
-  pulled: null
-  notes: "'Tableaux RGPH 2024' tab. Tangier arrondissements are separate zones (checked 2026-11-07)."
+  pulled: 2026-11-30
+  notes: >
+    'Tableaux RGPH 2024' tab, one zone at a time from the tree on the left. The figures were
+    read from the tables on screen (the site's CSV export gave no file) and saved in
+    data/raw/hcp/rgph2024_zones.csv: 7 zones, every indicator of the 8 tables, for all residents
+    only ("Ensemble" for Milieu and Sexe; the splits by sex and urban/rural were not kept).
+    The poverty index (IPM) is not on that tab.
 
 osm:
   name: OpenStreetMap (footpaths, roads, bus stops, bus lines, admin boundaries)
   url: https://overpass-api.de/api/interpreter
   licence: ODbL (attribute OpenStreetMap contributors)
-  pulled: null
+  pulled: 2026-11-30 # boundaries only so far
   notes: >
     Checked 2026-11-07: 99 route=bus relations (~50 line refs, operator Alsa), 883 bus stops.
     Checked 2026-11-30: the 4 Tangier arrondissements (admin_level=10) and the communes

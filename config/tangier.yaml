@@ -8,28 +8,20 @@ crs:
   storage: EPSG:4326 # store everything in WGS84
   metric: EPSG:32630 # compute distances and areas in UTM 30N
 
-# Tangier urban area: lon_min, lat_min, lon_max, lat_max (used for the 7 Nov OSM bus check)
+# Tangier urban area: lon_min, lat_min, lon_max, lat_max
 bbox: [-6.00, 35.68, -5.70, 35.83]
 
-# Tangier commune, as named on the RGPH 2024 platform (each has its own tables)
-city_arrondissements:
-  - Bni Makada
-  - Mghogha
-  - Souani
-  - Médina
-
-# Other communes of the prefecture seen on the RGPH 2024 platform.
-# TODO: complete the list and add HCP commune codes.
-communes:
-  - Gueznaia
-  - Assilah
-  - Sahel Chamali
-  - Sidi Lyamani
-  - Had Al Gharbia
-  - Aquouass Briech
-  - Laaouama
-  - Hjar Ennhal
-  - Sebt Azzinate
+# The zones we study: the 4 arrondissements of Tangier commune, plus the neighbouring
+# communes that lie mostly inside the bounding box (checked 30 Nov 2026).
+# Left: how the name starts in OpenStreetMap. Right: the name on HCP's RGPH 2024 platform.
+zones:
+  arrondissement de Bni Makada: Bni Makada
+  arrondissement de Charf-Mghogha: Mghogha
+  arrondissement de Charf-Souani: Souani
+  arrondissement de Tanger-Medina: Médina
+  Gueznaïa: Gueznaia
+  Laaouama: Laaouama
+  Al Bahraoyine: Al Bahraoyine # in Fahs-Anjra province; HCP spelling to confirm
 
 units:
   cell_m: 100 # population and walking access

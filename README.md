@@ -13,11 +13,11 @@ The shuttles of a big event usually disappear with it. This project plans the Wo
 
 | Part | Name | GitHub |
 |---|---|---|
-| A: Data and routes | | |
-| B: Population and maps | | |
+| A: Data and routes | Bassim Belcheikh | @imhotepagain |
+| B: Population and maps | | @salimhamine |
 | C: Analysis and scores | | |
 
-Bassim Belcheikh (@imhotepagain) owns the repo. Parts are described in [docs/plan.md](docs/plan.md) §4.
+Bassim owns the repo. Parts are described in [docs/plan.md](docs/plan.md) §4.
 
 ## Setup
 
@@ -48,11 +48,12 @@ uv sync
 
 ## Scripts
 
-There is no analysis code yet. Each script below is written by its owner this week; create the file when you start it. Run one with `uv run python scripts/<name>`, or all of them in order with `make all`.
+Each script below is written by its owner this week; create the file when you start it. ✅ marks the ones that exist. Run one with `uv run python scripts/<name>`, or all of them in order with `make all`.
 
 | Script | What it produces | Owner |
 |---|---|---|
-| `01_hcp_tables.py` | HCP 2024 figures per arrondissement and commune, joined to boundaries | A |
+| `00_boundaries.py` ✅ | Outlines of the 7 zones we study, with their HCP names | A |
+| `01_hcp_tables.py` ✅ | HCP 2024 figures per arrondissement and commune, joined to boundaries | A |
 | `02_bus_network.py` | Bus stops, bus lines and footpaths from OpenStreetMap | A |
 | `03_population_grid.py` | Population per 100 m cell, summing to HCP totals | B |
 | `04_walk_access.py` | Walking time to the nearest stop; residents beyond 5 / 10 / 15 minutes | C |
@@ -76,5 +77,5 @@ tangier = load_config()  # config/tangier.yaml
 
 - ✅ HCP's 2024 census is published for Tangier's 4 arrondissements (Bni Makada, Mghogha, Souani, Médina).
 - ✅ OpenStreetMap has the Alsa bus network (99 route relations, about 50 lines, 883 stops) and the boundaries of the arrondissements and communes.
-- ⏳ No data downloaded and no script written yet. Today's list is in [docs/plan.md](docs/plan.md) §4.
+- ✅ Zone outlines and HCP 2024 figures are in for the 7 zones (1,395,900 residents). Bus network, population grid and the rest are still to do: see [docs/plan.md](docs/plan.md) §4.
 - ⏳ Still to find: stadium, station and airport coordinates; stadium capacity; Alsa's official line list.

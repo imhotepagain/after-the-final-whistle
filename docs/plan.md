@@ -51,11 +51,11 @@ After 4 Dec and before the 15 Dec pitch: layer 3, a backup demo video, 3 timed r
 
 ## 4. Who does what
 
-We are three. Each person owns one part of the pipeline from raw data to its page in the report and its minutes in the pitch, so everyone codes, writes and presents. Names to fill in; pick by what you are most comfortable with.
+We are three. Each person owns one part of the pipeline from raw data to its page in the report and its minutes in the pitch, so everyone codes, writes and presents. C is still to assign.
 
 | | **A: Data and routes** | **B: Population and maps** | **C: Analysis and scores** |
 |---|---|---|---|
-| Name | | | |
+| Name | Bassim Belcheikh | salimhamine (GitHub) | |
 | Most comfortable with | Tables, Git, the road network | Map data, grids, map design | Statistics, charts |
 | Owns in layer 1 | HCP tables joined to boundaries; bus stops and lines | Population grid; desert map | Walking access; access numbers; clustering |
 | Owns in layer 2 | Route generator; match-day score | Route maps; dashboard | Daily score; stress test; trade-off chart |

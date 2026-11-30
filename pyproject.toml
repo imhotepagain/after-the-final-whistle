@@ -34,5 +34,6 @@ dev = [
 package = false
 
 [tool.ruff]
+src = ["scripts"]
 line-length = 100
 target-version = "py311"

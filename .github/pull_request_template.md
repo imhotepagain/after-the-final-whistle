@@ -15,7 +15,7 @@ Closes #<!-- ticket number -->
 
 - [ ] `uv run python scripts/run_all.py` ends with "All done." on my machine (system: <!-- macOS / Linux / Windows -->)
 - [ ] I ran it a second time with the internet off and it still passes
-- [ ] `uv run ruff check scripts` says "All checks passed!"
+- [ ] The automatic check is green
 - [ ] The reviewer ran it on a different system from mine (system: <!-- macOS / Linux / Windows -->)
 - [ ] The reviewer looked at every new figure
 - [ ] Each merge test is also checked inside the script, so it stops with a clear message if the test fails

@@ -54,6 +54,7 @@ uv run python scripts/run_all.py          # every script, in order
 uv run python scripts/run_all.py 00 01    # only those starting with 00 or 01
 uv run python scripts/02_bus_network.py   # one script
 uv run ruff check scripts                 # tidy-code check
+uv run python scripts/check_repo.py       # settings, HCP file, no stray data (a few seconds)
 ```
 
 | Script | What it produces | Owner |

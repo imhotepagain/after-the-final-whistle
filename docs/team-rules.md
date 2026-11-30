@@ -21,7 +21,7 @@ Dates, data rules and how we use Git. Who does what this week is in [plan.md](pl
 
 ## Works on every system
 
-We work on macOS, Linux and Windows. Every pull request is checked automatically on Linux and Windows; macOS is checked by hand.
+We work on macOS, Linux and Windows. Nothing checks this automatically: the author and the reviewer each run the scripts on their own system before a merge.
 
 - **Run things with `uv run python ...`**, never with `make`, `bash` or a `.sh` file: those don't exist on Windows.
 - **Paths:** build them from `common.py` (`RAW / "hcp" / "file.csv"`). Never type `/` or `\` inside a path, and never a path from your own computer.
@@ -38,10 +38,10 @@ A pull request is merged only when all of this is true. The pull request form li
 2. **The script checks itself.** Each merge test is also written inside the script, which stops with a clear message when one fails. So if `run_all.py` ends with "All done.", the tests passed, on any machine.
 3. **It runs on two systems.** The author runs `uv run python scripts/run_all.py` on their machine, and the reviewer on theirs. We are on macOS, Linux and Windows, so author plus reviewer always covers two of the three.
 4. **It runs offline the second time.** Downloads are stored in `data/raw` and reused.
-5. **The automatic check is green.** It installs the libraries, checks the code and runs the light scripts on Linux and Windows.
+5. **The code is tidy:** `uv run ruff check scripts` says "All checks passed!".
 6. **The reviewer has looked at every new figure**, not only at the code.
 
-GitHub does not enforce this for us: on a free private repo the merge button works even when a check fails. The rule is ours to keep. Whoever merges is the reviewer, never the author.
+GitHub does not enforce any of this for us. The rule is ours to keep. Whoever merges is the reviewer, never the author.
 
 ## Git
 

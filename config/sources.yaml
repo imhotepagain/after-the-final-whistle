@@ -28,8 +28,10 @@ ghs_pop:
   name: GHSL population grid, 100 m, epoch 2020 (GHS-POP R2023A)
   url: https://human-settlement.emergency.copernicus.eu/download.php
   licence: CC BY 4.0 (European Commission JRC)
-  pulled: null
-  notes: Tile over Tangier. Gives where people live inside each HCP area; HCP gives the totals.
+  pulled: 2026-11-30
+  notes: >
+    Tile R5_C18 (Mollweide, ESRI:54009), downloaded by scripts/03_population_grid.py from the
+    JRC open-data server. Gives where people live inside each HCP area; HCP gives the totals.
 
 ghs_built_s:
   name: GHSL built-up surface, 100 m, epochs 2015 and 2020 (GHS-BUILT-S R2023A)

@@ -20,7 +20,7 @@ osm:
   licence: ODbL (attribute OpenStreetMap contributors)
   pulled: 2026-11-30 # boundaries, bus routes and stops, walking network
   notes: >
-    Checked 2026-11-07: 99 route=bus relations (~50 line refs, operator Alsa), 883 bus stops.
+    Checked 2026-11-07: 99 route=bus relations (~50 line refs, tagged operator Alsa), 883 bus stops.
     Checked 2026-11-30: the 4 Tangier arrondissements (admin_level=10) and the communes
     (admin_level=8) have boundaries.
 
@@ -38,9 +38,13 @@ ghs_built_s:
   pulled: null
   notes: Growth per hexagon. The 2025 and 2030 epochs are projections; don't use them.
 
-alsa_lines:
-  name: Alsa Tanger published bus lines
-  url: null # TODO: operator's line list page
-  licence: Public information (cite)
-  pulled: null
-  notes: Quick check that OSM has all the lines.
+bus_line_list:
+  name: "TrackBest-3S, deliverable L4.1: Diagnostic initial du cas d'étude de Tanger (UPM, June 2024)"
+  url: https://blogs.upm.es/trackbest-3stransyt-projects/wp-content/uploads/sites/874/2024/06/L-4.1-Diagnostic-Initial-du-Cas-dEtude-de-Tanger.pdf
+  licence: Published study (cite)
+  pulled: 2026-11-30
+  notes: >
+    Line list, lengths, fleet and monthly passengers per line, built from Alsa's data for
+    2018-2019. Used to check OSM bus coverage (docs/bus-data-check.md): 42 of 44 lines present.
+    Alsa was replaced by CTM-Transdev (Issal Tanger) in December 2025; no line list of the
+    new operator was found.

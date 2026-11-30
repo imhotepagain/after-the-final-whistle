@@ -83,6 +83,6 @@ tangier = load_config()  # config/tangier.yaml
 ## Status (30 Nov 2026)
 
 - ✅ HCP's 2024 census is published for Tangier's 4 arrondissements (Bni Makada, Mghogha, Souani, Médina).
-- ✅ OpenStreetMap has the Alsa bus network (99 route relations, about 50 lines, 883 stops) and the boundaries of the arrondissements and communes.
+- ✅ OpenStreetMap has the bus network as Alsa ran it until December 2025 (50 lines), and the boundaries of the arrondissements and communes. It matches 42 of the 44 lines in the last operator-based list: see [docs/bus-data-check.md](docs/bus-data-check.md).
 - ✅ Zone outlines and HCP 2024 figures are in for the 7 zones (1,395,900 residents). The bus network is in too: 50 lines, 963 stops, and the walking network. Population grid and the rest are still to do: see [docs/plan.md](docs/plan.md) §4.
-- ⏳ Still to find: stadium, station and airport coordinates; stadium capacity; Alsa's official line list.
+- ⏳ Still to find: stadium, station and airport coordinates; stadium capacity; the line list of the new operator (CTM-Transdev).

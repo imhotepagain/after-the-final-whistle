@@ -93,7 +93,7 @@ If layer 1 is late on Wednesday, all three spend Thursday finishing it and the r
 | GHS-BUILT-S R2023A, 100 m, epochs 2015 and 2020 | Same page | Growth feature per hexagon. The 2025 and 2030 epochs are projections, not observations: don't use them |
 | Stadium, Tanger-Ville station, Ibn Battouta airport | OSM, official sources | Route anchors |
 | Stadium capacity | Official source | Match-day demand |
-| Alsa bus line list | Operator website | Quick check that OSM has all the lines |
+| Bus line list | TrackBest-3S study, from Alsa's 2018–2019 data. **Checked 30 Nov:** 42 of 44 lines are in OSM ([bus-data-check.md](bus-data-check.md)) | Check that OSM has all the lines |
 
 OSM and HCP name the arrondissements differently, so the join needs a small name table:
 
@@ -122,7 +122,7 @@ For each assumption combination, a route qualifies if it adds at most 10 minutes
 |---|---|
 | A detour through populated areas serves more people by construction | Routes come from the generator, not from us; the result we report is the price of the detour in fan minutes and buses |
 | No bus stop nearby is not the same as no transport (grand taxis, informal transport); a stop says nothing about frequency | Say "formal bus access" everywhere; name both limits in the report and the pitch |
-| The city may already have a 2030 transport plan (a rapid-bus project has been discussed; not verified) | 30-minute search today. If one exists, overlay it on the desert map and compare |
+| The city has a 2030 transport plan: a 22 km rapid-bus line due 1 Jan 2029, and free stadium shuttles already run in 2025 ([bus-data-check.md](bus-data-check.md)) | Draw the rapid-bus corridor on the desert map and compare; use the 2025 shuttles as our baseline |
 | Assumptions instead of ridership data | Lead with it; the stress test is the answer |
 
 ## 8. If something goes wrong

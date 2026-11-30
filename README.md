@@ -2,7 +2,7 @@
 
 **Datathon Data-Territoires 2026 (HCP), theme *Urbanisation, habitat et mobilité*.**
 
-The shuttles of a big event usually disappear with it. This project plans the World Cup 2030 shuttle lines in Tangier for two jobs: carry fans on match days (station, airport, fan zone → stadium), then serve, every day, the outer districts that grew without buses. It puts HCP's 2024 census population on a 100 m grid, measures who lives far from a bus stop, generates shuttle routes through those districts, and compares what each route costs fans with how many residents it serves. Every assumption is tested over a range; only routes that stay on top in most cases are recommended.
+The shuttles of a big event usually disappear with it. This project plans the World Cup 2030 shuttle lines in Tangier for two jobs: carry fans on match days (station, airport, fan zone → stadium), then serve, every day, the outer districts that grew without buses. It puts HCP's 2024 census population on a 100 m grid, measures who lives far from a bus stop, generates shuttle routes through those districts, and compares what each route costs fans with how many more residents it puts within reach of a bus. Every assumption is tested over a range, and the recommendation is given for each level of detour fans might accept.
 
 - **This week's plan** (what we build, who does what, day by day): [docs/plan.md](docs/plan.md)
 - **Full method** (the long version, beyond this week): [docs/spec.md](docs/spec.md)
@@ -36,6 +36,7 @@ uv sync
 ```text
 ├── config/
 │   ├── tangier.yaml      # study area, coordinates systems, arrondissements, anchors
+│   ├── assumptions.yaml  # every uncertain number, with its range and where it comes from
 │   └── sources.yaml      # every dataset: link, licence, date pulled
 ├── data/                 # raw/ and processed/ — never committed
 ├── docs/                 # plan, full method, team rules, jury criteria
@@ -60,7 +61,7 @@ uv run python scripts/check_repo.py       # settings, HCP file, no stray data (a
 | Script | What it produces | Owner |
 |---|---|---|
 | `00_boundaries.py` ✅ | Outlines of the 7 zones we study, with their HCP names | A |
-| `01_hcp_tables.py` ✅ | HCP 2024 figures per arrondissement and commune, joined to boundaries | A |
+| `01_hcp_tables.py` ✅ | HCP 2024 figures per zone, with 2014 population and growth, joined to boundaries | A |
 | `02_bus_network.py` ✅ | Bus stops with the lines that call there, bus lines, and the walking network | A |
 | `03_population_grid.py` | Population per 100 m cell, summing to HCP totals | B |
 | `04_walk_access.py` | Walking time to the nearest stop; residents beyond 5 / 10 / 15 minutes | C |
@@ -68,8 +69,8 @@ uv run python scripts/check_repo.py       # settings, HCP file, no stray data (a
 | `06_deserts.py` | Neighbourhood types by clustering; the transport deserts | C |
 | `07_routes.py` | Candidate shuttle routes through the deserts | A |
 | `08_matchday_score.py` | Buses needed and fan travel time per route | A |
-| `09_daily_score.py` | Residents each route serves every day | C |
-| `10_stress_test.py` | Route ranking over all assumption combinations; trade-off chart | C |
+| `09_daily_score.py` | Residents each route newly puts within reach of a stop | C |
+| `10_stress_test.py` | Price and robustness of each route over the 54 assumption cases; trade-off chart | C |
 | `app.py` | Dashboard: map, trade-off chart, sliders | B |
 
 Each script reads from `data/raw` or `data/processed` and writes to `data/processed` or `figures`:

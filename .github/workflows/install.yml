@@ -1,0 +1,29 @@
+# Runs only when the libraries change: do they still install and import on Linux and Windows?
+# macOS is left out (it uses the free minutes ten times faster) and is checked by hand.
+name: install
+
+on:
+  pull_request:
+    paths:
+      - pyproject.toml
+      - uv.lock
+      - .python-version
+      - .github/workflows/install.yml
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      # When you add a library with `uv add`, add its import name to this list.
+      - name: Every library imports
+        run: uv run python -c "import geopandas, h3, matplotlib, osmnx, pandas, pyarrow, pydeck, rasterio, requests, shapely, sklearn, streamlit, yaml; print('all libraries import')"

@@ -1,0 +1,21 @@
+# Runs on every pull request. About 30 seconds, and downloads no data.
+name: check
+
+on:
+  pull_request:
+
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Code check
+        run: uv run --locked --only-group dev ruff check scripts
+      - name: Lock file matches pyproject.toml
+        run: uv lock --check
+      - name: Settings, HCP file, no stray data
+        run: uv run --no-project --with pyyaml python scripts/check_repo.py

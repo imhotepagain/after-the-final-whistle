@@ -21,7 +21,7 @@ Dates, data rules and how we use Git. Who does what this week is in [plan.md](pl
 
 ## Works on every system
 
-We work on macOS, Linux and Windows. Nothing checks this automatically: the author and the reviewer each run the scripts on their own system before a merge.
+We work on macOS, Linux and Windows. The author and the reviewer each run the scripts on their own system before a merge. An automatic check also tries to install and import the libraries on Linux and Windows, but only when the libraries change.
 
 - **Run things with `uv run python ...`**, never with `make`, `bash` or a `.sh` file: those don't exist on Windows.
 - **Paths:** build them from `common.py` (`RAW / "hcp" / "file.csv"`). Never type `/` or `\` inside a path, and never a path from your own computer.
@@ -38,10 +38,12 @@ A pull request is merged only when all of this is true. The pull request form li
 2. **The script checks itself.** Each merge test is also written inside the script, which stops with a clear message when one fails. So if `run_all.py` ends with "All done.", the tests passed, on any machine.
 3. **It runs on two systems.** The author runs `uv run python scripts/run_all.py` on their machine, and the reviewer on theirs. We are on macOS, Linux and Windows, so author plus reviewer always covers two of the three.
 4. **It runs offline the second time.** Downloads are stored in `data/raw` and reused.
-5. **The code is tidy:** `uv run ruff check scripts` says "All checks passed!".
+5. **The automatic check is green.** It takes about 30 seconds and downloads nothing: the code is tidy, `uv.lock` matches `pyproject.toml`, the settings and the HCP file are valid, and no data file is committed. Run the same thing yourself with `uv run ruff check scripts` and `uv run python scripts/check_repo.py`.
 6. **The reviewer has looked at every new figure**, not only at the code.
 
-GitHub does not enforce any of this for us. The rule is ours to keep. Whoever merges is the reviewer, never the author.
+The automatic check does not run the scripts: they need OpenStreetMap's servers, which fail too often. That is why points 1 to 4 are done by people.
+
+GitHub does not block the merge button for us when something fails. The rule is ours to keep. Whoever merges is the reviewer, never the author.
 
 ## Git
 

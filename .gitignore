@@ -2,10 +2,11 @@
 data/raw/*
 data/processed/*
 !data/*/.gitkeep
-# Exception: HCP figures read by hand from the platform (small, can't be re-downloaded by a script)
+# Exception: HCP figures read by hand from the platform and from HCP's 2014 PDF (small, can't be re-downloaded by a script)
 !data/raw/hcp/
 data/raw/hcp/*
 !data/raw/hcp/rgph2024_zones.csv
+!data/raw/hcp/rgph2014_zones.csv
 *.osm.pbf
 *.gz
 *.tif

@@ -50,12 +50,12 @@ bus_line_list:
     new operator was found.
 
 hcp_rgph2014:
-  name: HCP RGPH 2014, population by commune and arrondissement (Tanger-Tetouan-Al Hoceima)
-  url: https://www.hcp.ma/region-tanger/Resultats-RGPH-2014-par-commune-de-la-region-TTA_a316.html
+  name: "HCP RGPH 2014: Résultats par commune de la région Tanger-Tétouan-Al Hoceima (PDF)"
+  url: https://www.hcp.ma/region-tanger/attachment/992832/
   licence: "HCP: cite source and date"
-  pulled: null
+  pulled: 2026-11-30
   notes: >
-    Used only as the basis of the growth range in config/assumptions.yaml. Figures for the
-    four arrondissements (Bni Makada 386,191; Charf-Mghogha 201,122; Charf-Souani 117,557;
-    Tanger-Medina 243,082; total 947,952) were found through a web search on 2026-11-30 and
-    still need confirming on this page.
+    From the page "Résultats RGPH 2014 par commune de la région TTA" on HCP's regional site.
+    Population légale and municipale of the 7 zones read from pages 3 and 4 and saved by hand
+    in data/raw/hcp/rgph2014_zones.csv. Growth uses the population municipale, to match the
+    2024 figure. Commune limits may have changed between the two censuses; not checked.

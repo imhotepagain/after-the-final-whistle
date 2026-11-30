@@ -55,11 +55,18 @@ def load_config(name: str = "tangier") -> dict:
         return yaml.safe_load(f)
 
 
+def assumption_names(role: str) -> list[str]:
+    """Names of the assumptions with this role: "order", "scale" or "fixed"."""
+    return [name for name, entry in load_config("assumptions").items() if entry["role"] == role]
+
+
 def assumption_sets() -> list[dict]:
     """Every combination of the assumptions in config/assumptions.yaml.
 
     Each item is one dict, e.g. {"shuttle_share": 0.4, "walk_threshold_minutes": 7, ...}.
     Assumptions with a single value appear in every set with that value.
+    Two sets describe the same robustness case when they agree on every "order" assumption:
+    group by assumption_names("order") to get the 54 cases.
     """
     assumptions = load_config("assumptions")
     names = list(assumptions)

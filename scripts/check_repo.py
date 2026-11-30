@@ -9,7 +9,7 @@ request; you can run it yourself with:
 import csv
 import subprocess
 
-from common import RAW, ROOT, assumption_sets, load_config
+from common import RAW, ROOT, assumption_names, assumption_sets, load_config
 
 # Residents of the 7 zones in HCP's 2024 census. Change it only if the study area changes.
 EXPECTED_POPULATION = 1_395_900
@@ -18,6 +18,7 @@ DATA_FILES_ALLOWED = {
     "data/raw/.gitkeep",
     "data/processed/.gitkeep",
     "data/raw/hcp/rgph2024_zones.csv",
+    "data/raw/hcp/rgph2014_zones.csv",
 }
 
 problems = []
@@ -39,22 +40,37 @@ for name, source in load_config("sources").items():
     if source.get("pulled") and not source.get("url"):
         problems.append(f"config/sources.yaml: '{name}' is pulled but has no url")
 
-# 2. The assumptions: each has values, a unit and a basis, and the stress test stays a sane size.
+# 2. The assumptions: each has values, a role, a unit and a basis; the grid stays a sane size.
 assumptions = load_config("assumptions")
 for name, entry in assumptions.items():
-    if not isinstance(entry.get("values"), list) or not entry["values"]:
+    values = entry.get("values")
+    if not isinstance(values, list) or not values:
         problems.append(f"config/assumptions.yaml: '{name}' needs a non-empty list of values")
+        continue
     for field in ("unit", "basis"):
         if not str(entry.get(field) or "").strip():
             problems.append(f"config/assumptions.yaml: '{name}' has no {field}")
+    role = entry.get("role")
+    if role not in ("order", "scale", "fixed"):
+        problems.append(f"config/assumptions.yaml: '{name}' role must be order, scale or fixed")
+    elif (role == "fixed") != (len(values) == 1):
+        problems.append(f"config/assumptions.yaml: '{name}' is '{role}' but has {len(values)} value(s)")
 for split in assumptions["origin_split"]["values"]:
     shares = [share for key, share in split.items() if key != "name"]
     if abs(sum(shares) - 1) > 0.001:
         problems.append(f"config/assumptions.yaml: origin split '{split['name']}' adds up to {sum(shares)}")
 if max(assumptions["detour_limit_minutes"]["values"]) > assumptions["detour_generate_minutes"]["values"][0]:
     problems.append("config/assumptions.yaml: detour_limit_minutes goes beyond detour_generate_minutes")
-tested = {name: len(entry["values"]) for name, entry in assumptions.items() if len(entry["values"]) > 1}
-n_sets = len(assumption_sets())
+
+
+def count(role):
+    total = 1
+    for name in assumption_names(role):
+        total *= len(assumptions[name]["values"])
+    return total
+
+
+n_order, n_scale, n_sets = count("order"), count("scale"), len(assumption_sets())
 if not 100 <= n_sets <= 2000:
     problems.append(f"config/assumptions.yaml: {n_sets} combinations; keep it between 100 and 2,000")
 
@@ -68,6 +84,10 @@ population = {
 }
 if set(population) != set(zones):
     problems.append(f"HCP file zones {sorted(population)} differ from the settings {sorted(zones)}")
+with open(RAW / "hcp" / "rgph2014_zones.csv", encoding="utf-8", newline="") as f:
+    zones_2014 = {row["zone"] for row in csv.DictReader(f)}
+if zones_2014 != set(zones):
+    problems.append(f"HCP 2014 file zones {sorted(zones_2014)} differ from the settings")
 if sum(population.values()) != EXPECTED_POPULATION:
     problems.append(
         f"HCP file population adds up to {sum(population.values()):,.0f}, "
@@ -88,5 +108,5 @@ for path in tracked:
 if problems:
     raise SystemExit("Repo checks failed:\n- " + "\n- ".join(problems))
 print(f"Repo checks passed: {len(zones)} zones, {EXPECTED_POPULATION:,} residents, {len(tracked)} files.")
-print(f"Assumptions: {len(assumptions)}, of which {len(tested)} are varied {tested}")
-print(f"Stress test size: {n_sets:,} combinations")
+print(f"Assumptions: {len(assumptions)}. Can change the order of routes: {assumption_names('order')}")
+print(f"Robustness cases: {n_order}. Each is run at {n_scale} scale settings: {n_sets:,} runs in all.")

@@ -1,6 +1,7 @@
 """HCP's 2024 census figures for each zone, joined to the zone outlines.
 
 Reads   data/raw/hcp/rgph2024_zones.csv   figures read from HCP's platform (see config/sources.yaml)
+        data/raw/hcp/rgph2014_zones.csv   2014 population, from HCP's 2014 census PDF
         data/processed/zones.parquet      from 00_boundaries.py
 Writes  data/processed/hcp_zones.parquet  one row per zone, with outline
         data/processed/hcp_zones.csv      same without the outline, to open in Excel
@@ -61,10 +62,23 @@ hcp["pct_employed"] = (
     (100 - hcp["pct_under_15"]) * hcp["activity_rate"] / 100 * (100 - hcp["unemployment_rate"]) / 100
 ).round(1)
 
-# 5. Save.
+# 5. Growth between the two censuses. Both figures are the "population municipale".
+#    Annual rate = the yearly growth that turns the 2014 figure into the 2024 one in 10 years.
+census_2014 = pd.read_csv(RAW / "hcp" / "rgph2014_zones.csv")
+census_2014 = census_2014.rename(columns={"population_municipale_2014": "population_2014"})
+hcp = hcp.merge(census_2014[["zone", "population_2014"]], on="zone", validate="one_to_one")
+hcp["growth_2014_2024_pct"] = ((hcp["population"] / hcp["population_2014"] - 1) * 100).round(1)
+hcp["annual_growth_pct"] = (((hcp["population"] / hcp["population_2014"]) ** (1 / 10) - 1) * 100).round(2)
+
+# 6. Save.
 hcp.to_parquet(PROCESSED / "hcp_zones.parquet")
 hcp.drop(columns="geometry").to_csv(PROCESSED / "hcp_zones.csv", index=False)
 
-show = ["zone", "population", "households", "density_per_km2", "pct_employed", "pct_slum_housing"]
+show = ["zone", "population_2014", "population", "growth_2014_2024_pct", "annual_growth_pct"]
+show += ["density_per_km2", "pct_employed"]
 print(hcp[show].to_string(index=False))
-print(f"Total population: {hcp.population.sum():,.0f} in {len(hcp)} zones")
+total_2014, total_2024 = hcp.population_2014.sum(), hcp.population.sum()
+print(
+    f"Total population: {total_2024:,.0f} in {len(hcp)} zones "
+    f"({total_2014:,.0f} in 2014, {(total_2024 / total_2014 - 1) * 100:+.1f}%)"
+)

@@ -14,7 +14,7 @@ Dates, data rules and how we use Git. Who does what this week is in [plan.md](pl
 - **Units:** 100 m cell → H3 hexagon (resolution 8, about 0.7 km²) → arrondissement / commune.
 - **Coordinates:** store in EPSG:4326; compute distances and areas in EPSG:32630 (UTM 30N). Both are in `config/tangier.yaml`.
 - **Names** of communes and arrondissements: lowercase, strip accents, unify `bni/beni/bani`, `sidi/si`, `el/al/l'`. OSM and HCP spell the arrondissements differently: the name table is in [plan.md](plan.md) §5.
-- **Folders:** `data/raw` = downloads, untouched. `data/processed` = tables ready for analysis, one row per unit. Neither is committed, with one exception: `data/raw/hcp/rgph2024_zones.csv`, the HCP figures read by hand from the platform, which no script can download again.
+- **Folders:** `data/raw` = downloads, untouched. `data/processed` = tables ready for analysis, one row per unit. Neither is committed, with one exception: the two small files in `data/raw/hcp/`, HCP figures read by hand from the 2024 platform and from the 2014 census PDF, which no script can download again.
 - **Every source** goes in `config/sources.yaml` with its licence and the date pulled, before it is used.
 - **Every number in the report** comes from a table in `data/processed` and a script. No hand-edited values.
 - **Credits:** OpenStreetMap = ODbL (attribute), GHSL = CC BY 4.0, HCP = cite source and date.

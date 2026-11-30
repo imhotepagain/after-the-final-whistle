@@ -19,6 +19,17 @@ Dates, data rules and how we use Git. Who does what this week is in [plan.md](pl
 - **Every number in the report** comes from a table in `data/processed` and a script. No hand-edited values.
 - **Credits:** OpenStreetMap = ODbL (attribute), GHSL = CC BY 4.0, HCP = cite source and date.
 
+## Works on every system
+
+We work on macOS, Linux and Windows. Every pull request is checked automatically on Linux and Windows; macOS is checked by hand.
+
+- **Run things with `uv run python ...`**, never with `make`, `bash` or a `.sh` file: those don't exist on Windows.
+- **Paths:** build them from `common.py` (`RAW / "hcp" / "file.csv"`). Never type `/` or `\` inside a path, and never a path from your own computer.
+- **Text files:** always `encoding="utf-8"` when you `open()` a file. Names like "Médina" break otherwise on Windows.
+- **File names:** lowercase, no spaces, no accents, and never two names that differ only by capital letters.
+- **Downloads:** a script downloads its own data into `data/raw` and reuses it on the next run. No manual step unless `config/sources.yaml` says so.
+- **New library:** add it with `uv add <name>` and commit `uv.lock`, so everyone gets the same version.
+
 ## Git
 
 - `main` always works.

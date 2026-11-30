@@ -18,7 +18,7 @@ osm:
   name: OpenStreetMap (footpaths, roads, bus stops, bus lines, admin boundaries)
   url: https://overpass-api.de/api/interpreter
   licence: ODbL (attribute OpenStreetMap contributors)
-  pulled: 2026-11-30 # boundaries only so far
+  pulled: 2026-11-30 # boundaries, bus routes and stops, walking network
   notes: >
     Checked 2026-11-07: 99 route=bus relations (~50 line refs, operator Alsa), 883 bus stops.
     Checked 2026-11-30: the 4 Tangier arrondissements (admin_level=10) and the communes

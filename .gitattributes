@@ -1,0 +1,8 @@
+# Same line endings on Windows, macOS and Linux, so files don't show up as changed
+# just because they were opened on another system.
+* text=auto eol=lf
+
+*.png binary
+*.webp binary
+*.parquet binary
+*.tif binary

@@ -21,7 +21,7 @@ Layer 1 is the part built most directly on HCP data and the one a jury can verif
 ## 2. What we hand in on 4 Dec
 
 - **Dataset:** the processed tables (population per hexagon, bus access, desert clusters, route scores) as GeoParquet and CSV, with a short data dictionary.
-- **Git repo:** README, and `make all` rebuilds every figure from the raw data.
+- **Git repo:** README, and `uv run python scripts/run_all.py` rebuilds every figure from the raw data.
 - **Report:** 5–10 pages.
 - **Slides.**
 
@@ -70,7 +70,7 @@ We are three. Each person owns one part of the pipeline from raw data to its pag
 | **Tue 1 Dec** | One clean table per arrondissement and commune, joined to boundaries; bus stops and lines cleaned and checked against Alsa's list; write report *data* section | Population grid scaled to HCP; check figure (raw GHS-POP vs HCP per arrondissement); base map style | Walking time from each cell to the nearest stop; residents beyond 5 / 10 / 15 minutes per arrondissement; write report *problem* section |
 | **Wed 2 Dec** | Route generator between anchors (test on placeholder centres in the morning, real desert centres from C in the afternoon) | Hexagon features (density, built-up growth); desert map; imagery check of 5 desert hexagons; write *population and access method* | Clustering + stability; check against the 10-minute rule; desert centres to A by 14:00; write *clustering method*. **Layer 1 figures frozen** |
 | **Thu 3 Dec** | Match-day score per route; write *limits and next steps* | Route maps; minimal dashboard (map + chart + sliders); write *diagnosis results* | Daily score per route; stress test; trade-off chart; write *route results*. **Layer 2 figures frozen in the evening** |
-| **Fri 4 Dec** | `make all` from a clean clone; README; data dictionary | Every figure has a source line; own slides | Assemble the report; own slides |
+| **Fri 4 Dec** | `run_all.py` from a clean clone; README; data dictionary | Every figure has a source line; own slides | Assemble the report; own slides |
 | **Fri 4 Dec, together** | Each reads another's report section and slides (A → B, B → C, C → A), then **submit** | | |
 
 Rules that keep the split fair:

@@ -1,0 +1,28 @@
+# Checks every pull request on Linux and Windows: the libraries install, the code is tidy,
+# and the first scripts run. macOS is checked by hand (it costs ten times more here).
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check scripts
+      - name: Every script compiles
+        run: uv run python -m compileall -q scripts
+      - name: Run the scripts that need no large download
+        run: uv run python scripts/run_all.py 00 01

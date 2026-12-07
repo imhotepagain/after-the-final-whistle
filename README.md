@@ -63,7 +63,7 @@ uv run python scripts/check_repo.py       # settings, HCP file, no stray data (a
 | `00_boundaries.py` ✅ | Outlines of the 7 zones we study, with their HCP names | A |
 | `01_hcp_tables.py` ✅ | HCP 2024 figures per zone, with 2014 population and growth, joined to boundaries | A |
 | `02_bus_network.py` ✅ | Bus stops with the lines that call there, bus lines, and the walking network | A |
-| `03_population_grid.py` | Population per 100 m cell, summing to HCP totals | B |
+| `03_population_grid.py` ✅ | Population per 100 m cell, summing to HCP totals | B |
 | `04_walk_access.py` | Walking time to the nearest stop; residents beyond 5 / 10 / 15 minutes | C |
 | `05_hexagons.py` | One row per neighbourhood hexagon: density, growth, access, poverty index | B |
 | `06_deserts.py` | Neighbourhood types by clustering; the transport deserts | C |
@@ -85,5 +85,5 @@ tangier = load_config()  # config/tangier.yaml
 
 - ✅ HCP's 2024 census is published for Tangier's 4 arrondissements (Bni Makada, Mghogha, Souani, Médina).
 - ✅ OpenStreetMap has the bus network as Alsa ran it until December 2025 (50 lines), and the boundaries of the arrondissements and communes. It matches 42 of the 44 lines in the last operator-based list: see [docs/bus-data-check.md](docs/bus-data-check.md).
-- ✅ Zone outlines and HCP 2024 figures are in for the 7 zones (1,395,900 residents). The bus network is in too: 50 lines, 963 stops, and the walking network. Population grid and the rest are still to do: see [docs/plan.md](docs/plan.md) §4.
+- ✅ Zone outlines and HCP 2024 figures are in for the 7 zones (1,395,900 residents). The bus network is in too: 50 lines, 963 stops, and the walking network. So is the population grid: HCP's 2024 population spread over 33,095 cells of 100 m. Walking access and the rest are still to do: see [docs/plan.md](docs/plan.md) §4.
 - ⏳ Still to find: stadium, station and airport coordinates; stadium capacity; the line list of the new operator (CTM-Transdev).

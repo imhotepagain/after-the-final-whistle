@@ -15,7 +15,7 @@ hcp_rgph2024:
     The poverty index (IPM) is not on that tab.
 
 osm:
-  name: OpenStreetMap (footpaths, roads, bus stops, bus lines, admin boundaries)
+  name: OpenStreetMap (footpaths, roads, bus stops, bus lines, admin boundaries, industrial and commercial land)
   url: https://overpass-api.de/api/interpreter
   licence: ODbL (attribute OpenStreetMap contributors)
   pulled: 2026-11-30 # boundaries, bus routes and stops, walking network
@@ -23,13 +23,20 @@ osm:
     Checked 2026-11-07: 99 route=bus relations (~50 line refs, tagged operator Alsa), 883 bus stops.
     Checked 2026-11-30: the 4 Tangier arrondissements (admin_level=10) and the communes
     (admin_level=8) have boundaries.
+    Pulled 2026-12-07 by scripts/03_population_grid.py: 74 landuse=industrial or commercial
+    outlines around the study area, 35 of them inside the zones. Cells inside them get no
+    residents. They are drawn by volunteers and may contain some housing.
 
 ghs_pop:
   name: GHSL population grid, 100 m, epoch 2020 (GHS-POP R2023A)
   url: https://human-settlement.emergency.copernicus.eu/download.php
   licence: CC BY 4.0 (European Commission JRC)
-  pulled: null
-  notes: Tile over Tangier. Gives where people live inside each HCP area; HCP gives the totals.
+  pulled: 2026-11-30
+  notes: >
+    Tile R5_C18 (Mollweide, ESRI:54009), downloaded by scripts/03_population_grid.py from the
+    JRC open-data server. Gives where people live inside each HCP area; HCP gives the totals.
+    GHSL's last satellite image behind this layer is from 2018; its 2020 epoch is extrapolated
+    from it (JRC data catalogue, GHS-BUILT-S R2023A), so housing built since is not in the pattern.
 
 ghs_built_s:
   name: GHSL built-up surface, 100 m, epochs 2015 and 2020 (GHS-BUILT-S R2023A)

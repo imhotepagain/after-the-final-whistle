@@ -33,7 +33,7 @@ After 4 Dec and before the 15 Dec pitch: layer 3, a backup demo video, 3 timed r
 
 | Step | Full spec | 4-day version | Layer | Script |
 |---|---|---|---|---|
-| Population per 100 m | Microsoft footprints × GHSL height through Earth Engine, scaled to HCP | **GHS-POP 100 m grid (direct download), scaled to HCP 2024 totals** per arrondissement and commune | 1 | `03_population_grid.py` |
+| Population per 100 m | Microsoft footprints × GHSL height through Earth Engine, scaled to HCP | **GHS-POP 100 m grid (direct download), scaled to HCP 2024 totals** per arrondissement and commune. Kept from the spec: cells on industrial or commercial land get no residents, and the grid is checked by predicting each arrondissement from the city total | 1 | `03_population_grid.py` |
 | Bus access | Walk + bus + train network | OSM bus stops; walking time on the OSM footpath network. Fallback: straight-line distance × 1.3 | 1 | `02_bus_network.py`, `04_walk_access.py` |
 | Access numbers | — | **New:** residents beyond 5 / 10 / 15 minutes' walk from a stop, per arrondissement and commune | 1 | `04_walk_access.py` |
 | Neighbourhood features | 6 features per H3 hexagon | Same 6. Growth = GHSL built-up change 2015 → 2020 instead of Dynamic World | 1 | `05_hexagons.py` |
@@ -67,7 +67,7 @@ We are three. Each person owns one part of the pipeline from raw data to its pag
 | Day | A: Data and routes | B: Population and maps | C: Analysis and scores |
 |---|---|---|---|
 | **Mon 30 Nov** (today) | Export the HCP 2024 tables; pull OSM boundaries and build the name table (§5); confirm submission time and format with HCP | Pull the GHS-POP and GHS-BUILT-S tiles; pull OSM footpaths, bus stops and lines; anchor coordinates | Assumptions table as YAML (spec §6.4–6.5); stadium capacity; **30-minute search for an official 2030 transport plan** (§7); report and slide outline |
-| **Tue 1 Dec** | One clean table per arrondissement and commune, joined to boundaries; bus stops and lines cleaned and checked against Alsa's list; write report *data* section | Population grid scaled to HCP; check figure (raw GHS-POP vs HCP per arrondissement); base map style | Walking time from each cell to the nearest stop; residents beyond 5 / 10 / 15 minutes per arrondissement; write report *problem* section |
+| **Tue 1 Dec** | One clean table per arrondissement and commune, joined to boundaries; bus stops and lines cleaned and checked against Alsa's list; write report *data* section | Population grid scaled to HCP, with no residents on industrial land; the check that predicts each arrondissement from the city total; base map style | Walking time from each cell to the nearest stop; residents beyond 5 / 10 / 15 minutes per arrondissement; write report *problem* section |
 | **Wed 2 Dec** | Route generator between anchors (test on placeholder centres in the morning, real desert centres from C in the afternoon) | Hexagon features (density, built-up growth); desert map; imagery check of 5 desert hexagons; write *population and access method* | Clustering + stability; check against the 10-minute rule; desert centres to A by 14:00; write *clustering method*. **Layer 1 figures frozen** |
 | **Thu 3 Dec** | Match-day score per route; write *limits and next steps* | Route maps; minimal dashboard (map + chart + sliders); write *diagnosis results* | Daily score per route; stress test; trade-off chart; write *route results*. **Layer 2 figures frozen in the evening** |
 | **Fri 4 Dec** | `run_all.py` from a clean clone; README; data dictionary | Every figure has a source line; own slides | Assemble the report; own slides |
@@ -141,6 +141,10 @@ From these, a **price** for each route: residents newly within reach per extra f
 | No bus stop nearby is not the same as no transport (grand taxis, informal transport); a stop says nothing about frequency | Say "formal bus access" everywhere; name both limits in the report and the pitch |
 | The city has a 2030 transport plan: a 22 km rapid-bus line due 1 Jan 2029, and free stadium shuttles already run in 2025 ([bus-data-check.md](bus-data-check.md)) | Draw the rapid-bus corridor on the desert map and compare; use the 2025 shuttles as our baseline |
 | Assumptions instead of ridership data | Lead with it; the stress test is the answer |
+| HCP gives seven totals; where people live inside a zone comes from a global satellite-based grid of about 2020. Predicting each arrondissement from the city total, that grid is off by a median 20%, above the spec's 15% pass mark, so the 100 m pattern is unvalidated (review of pull request #24) | Say "HCP 2024 totals, spread by the GHS-POP 2020 pattern", never "HCP population at 100 m". Report the check and its result. Give access figures per zone with this caveat, and ask HCP for totals below the arrondissement |
+| The grid puts residents on industrial land: about 68,000, of whom about 21,000 are far from a bus stop, most of them in Gueznaia | Cells on industrial or commercial land get no residents; show the headline figure with and without this rule |
+| A third of the residents far from a stop are in Gueznaia, where the grid holds less than half of HCP's population and every cell is doubled | Show every headline result with and without Gueznaia |
+| The zone outlines are OpenStreetMap's, drawn by volunteers, not HCP's | Ask HCP for the official outlines; state it as a limit if they don't arrive |
 
 ## 8. If something goes wrong
 

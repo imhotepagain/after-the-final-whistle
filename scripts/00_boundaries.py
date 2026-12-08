@@ -116,24 +116,50 @@ for anchor_name in anchor_pts["anchor"]:
     if len(found) != 1:
         problems.append(f"anchor {anchor_name} falls in {len(found)} zones, expected 1")
 
-# Merge test 3: each coordinate is read from two sources and they agree.
+# Merge test 3: each coordinate is read from two sources and they agree. Only a second coordinate
+# from an independent source can confirm a point; it must lie within ONE tolerance,
+# anchor_agreement_m. A same-source or not-confirmed second coordinate is listed, not tested,
+# and never counted as a confirmation (config/tangier.yaml, anchor_second_check).
 anchor_metric = anchor_pts.to_crs(tangier["crs"]["metric"])
-gaps = {}
+max_gap_m = tangier["anchor_agreement_m"]
+second_checks = tangier["anchor_second_check"]
+STATUSES = ("independent", "same_source", "not_confirmed")
+
+
+def metres_to(i, point):
+    """Distance in metres from anchor row i to a {lon, lat} point."""
+    other = gpd.GeoSeries([Point(point["lon"], point["lat"])], crs="EPSG:4326")
+    return anchor_metric.geometry[i].distance(other.to_crs(tangier["crs"]["metric"]).iloc[0])
+
+
+gaps, status_of, boarding_gaps = {}, {}, {}
 for i, row in anchor_pts.iterrows():
     sources = row["sources"]
     if not isinstance(sources, list) or len({str(x) for x in sources}) < 2:
         problems.append(f"anchor {row['anchor']} names fewer than two different sources")
-    check = tangier["anchor_second_check"].get(row["anchor"])
-    if check:
-        second = gpd.GeoSeries([Point(check["lon"], check["lat"])], crs="EPSG:4326")
-        second = second.to_crs(tangier["crs"]["metric"]).iloc[0]
-        gaps[row["anchor"]] = anchor_metric.geometry[i].distance(second)
-        if gaps[row["anchor"]] > check["max_gap_m"]:
-            problems.append(
-                f"anchor {row['anchor']}: the two sources are {gaps[row['anchor']]:.0f} m apart, "
-                f"more than {check['max_gap_m']} m"
-            )
+    check = second_checks.get(row["anchor"])
+    if not check:
+        status_of[row["anchor"]] = "name_only"
+        continue
+    if check.get("status") not in STATUSES:
+        problems.append(f"anchor_second_check.{row['anchor']}: status must be one of {STATUSES}")
+        continue
+    status_of[row["anchor"]] = check["status"]
+    gaps[row["anchor"]] = metres_to(i, check)
+    if check["status"] == "independent" and gaps[row["anchor"]] > max_gap_m:
+        problems.append(
+            f"anchor {row['anchor']}: the two sources are {gaps[row['anchor']]:.0f} m apart, "
+            f"more than {max_gap_m} m"
+        )
+    if check["status"] == "not_confirmed" and gaps[row["anchor"]] <= max_gap_m:
+        problems.append(
+            f"anchor {row['anchor']}: marked not_confirmed but its second source is "
+            f"{gaps[row['anchor']]:.0f} m away, within {max_gap_m} m"
+        )
+    if "boarding_point" in check:
+        boarding_gaps[row["anchor"]] = metres_to(i, check["boarding_point"])
 anchor_pts["gap_m"] = anchor_pts["anchor"].map(gaps)
+anchor_pts["second_source"] = anchor_pts["anchor"].map(status_of)
 unknown = set(tangier["anchor_second_check"]) - set(anchor_pts["anchor"])
 if unknown:
     problems.append(f"anchor_second_check names anchors that do not exist: {sorted(unknown)}")
@@ -191,13 +217,36 @@ if dropoff < heaviest_flow:
         f"{heaviest_flow:.1f} buses per hour the largest scenario needs before a match"
     )
 
-print("Anchors: zone of each, and the gap to the second source where it gives a coordinate")
-shown = anchor_pts.assign(gap_m=anchor_pts.gap_m.round(0))
-print(shown[["anchor", "kind", "zone", "gap_m"]].to_string(index=False))
-n_text_only = int(anchor_pts.gap_m.isna().sum())
 print(
-    f"{len(anchor_pts)} anchors, all inside a zone; {len(anchor_pts) - n_text_only} confirmed by a "
-    f"second source's coordinate, {n_text_only} by a named place only"
+    "Anchors: zone of each (Médina is the Tanger-Médina arrondissement, 76 km², not the old "
+    "town), and the gap to the second source where it gives a coordinate"
+)
+shown = anchor_pts.assign(gap_m=anchor_pts.gap_m.round(0))
+print(shown[["anchor", "kind", "zone", "gap_m", "second_source"]].to_string(index=False))
+
+
+def named(status):
+    return [a for a in anchor_pts["anchor"] if status_of.get(a) == status]
+
+
+confirmed = named("independent")
+one_source = named("same_source") + named("not_confirmed")
+name_only = named("name_only")
+print(
+    f"{len(anchor_pts)} anchors, all inside a zone. {len(confirmed)} confirmed by an independent "
+    f"second coordinate within {max_gap_m} m ({', '.join(confirmed)}); {len(one_source)} resting "
+    f"on one source ({', '.join(one_source)}); {len(name_only)} confirmed by name only "
+    f"({', '.join(name_only)})"
+)
+for anchor_name, gap in boarding_gaps.items():
+    print(
+        f"{anchor_name}: {gaps[anchor_name]:.0f} m to the second source, {gap:.0f} m to the "
+        "operator's 2025 boarding point (printed, not tested; which is the anchor is for a person)"
+    )
+print(
+    "Limit: the Corniche and route de Rabat points are the operator's own 2025 coordinates and "
+    "have no second source. The eastern end of the planned rapid-bus line is the existing Tanja "
+    "El Balia bus stop; the real terminal is not published."
 )
 print(
     f"Stadium capacity {capacity['value']:,} seats ({capacity['source']}, {capacity['date']}). "
@@ -216,6 +265,13 @@ zones.to_parquet(PROCESSED / "zones.parquet")
 # Left: the whole study area. Right: the centre, where 9 of the 12 anchors are too close to label
 # on the left. The frame of the right-hand map is the dashed box on the left.
 ZOOM = (-5.83, -5.76, 35.762, 35.797)  # lon_min, lon_max, lat_min, lat_max: only a drawing frame
+# The legend says which points are our own choice.
+legend_names = {
+    "stadium": "stadium ({n})",
+    "pickup point": "pick-up point ({n}; the airport is our addition)",
+    "fan zone": "possible fan-zone site, our choice ({n})",
+    "rapid-bus end": "end of the planned rapid-bus line ({n})",
+}
 styles = {
     "stadium": ("*", "red", 220),
     "pickup point": ("o", "black", 45),
@@ -233,7 +289,7 @@ label_offsets = {
     "tanger_ville_station": (7, 6, "left"),
     "tanja_balia": (7, -3, "left"),
     "stadium": (9, 6, "left"),  # the labels below are on the whole-area map
-    "route_de_rabat_car_park": (-6, 6, "right"),
+    "route_de_rabat_car_park": (7, -10, "left"),  # right of and below its own marker
     "ibn_battouta_airport": (0, -14, "center"),
     "chu_mohammed_vi": (7, -12, "left"),
 }
@@ -251,7 +307,7 @@ for axis in (ax, ax_zoom):
             s=size if axis is ax else size * 2.2,
             edgecolor="white",
             linewidth=0.6,
-            label=f"{kind} ({len(part)})",
+            label=legend_names[kind].format(n=len(part)),
             zorder=3,
         )
         if axis is ax:
@@ -277,9 +333,34 @@ for row in anchor_pts.itertuples():
     )
 ax_zoom.set_xlim(lon0, lon1)
 ax_zoom.set_ylim(lat0, lat1)
+
+
+def scale_bar(axis, lon, lat, km):
+    """Draw a bar of `km` kilometres eastward from (lon, lat), measured in the metric system."""
+    start = gpd.GeoSeries([Point(lon, lat)], crs="EPSG:4326").to_crs(tangier["crs"]["metric"])
+    end = gpd.GeoSeries([Point(start.x[0] + km * 1000, start.y[0])], crs=tangier["crs"]["metric"])
+    end_lon = end.to_crs("EPSG:4326").x[0]
+    axis.plot([lon, end_lon], [lat, lat], color="black", linewidth=3, zorder=5)
+    axis.annotate(
+        f"{km} km",
+        ((lon + end_lon) / 2, lat),
+        xytext=(0, 4),
+        textcoords="offset points",
+        ha="center",
+        fontsize=8,
+        zorder=5,
+    )
+
+
+x0, x1 = ax.get_xlim()
+y0, y1 = ax.get_ylim()
+scale_bar(ax, x1 - 0.30 * (x1 - x0), y0 + 0.04 * (y1 - y0), 5)
+scale_bar(ax_zoom, lon0 + 0.04 * (lon1 - lon0), lat0 + 0.04 * (lat1 - lat0), 1)
 ax.legend(handles=legend_handles, loc="lower left", fontsize=8, title="Anchors", title_fontsize=8)
 fig.suptitle(
-    "Study area: zones matched to HCP names and the 12 anchors (© OpenStreetMap contributors)"
+    "Study area: zones matched to HCP names and the 12 anchors (© OpenStreetMap contributors).\n"
+    "Médina is the Tanger-Médina arrondissement, not the old town. The two fan-zone sites are our "
+    "own suggestion; no result uses them."
 )
 plt.savefig(FIGURES / "zones.png", dpi=150, bbox_inches="tight")
 

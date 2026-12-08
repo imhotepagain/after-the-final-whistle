@@ -27,9 +27,148 @@ units:
   cell_m: 100 # population and walking access
   h3_resolution: 8 # "neighbourhood" for clustering (~0.7 km²)
 
-# Match-day anchors. TODO: fill coordinates from OSM / official sources.
+# Match-day anchors (ticket 03): 1 stadium + 7 pick-up points + 2 fan zones + 2 ends of the
+# planned rapid-bus line = 12 points. lon / lat are EPSG:4326, read on 2026-12-08.
+# Every point is first read from OpenStreetMap (the first entry of `sources` names the OSM
+# object), then compared with a second source (the second entry). Where that second source
+# gives a coordinate of its own it is listed in `anchor_second_check` below, with the largest
+# gap in metres we accept; where it does not, it only confirms the place by name.
+# scripts/00_boundaries.py checks that each point falls inside one of the 7 zones and that the
+# two sources agree; scripts/02_bus_network.py checks the distance to a street.
 anchors:
-  stadium: {name: Grand Stade de Tanger, lon: null, lat: null}
-  station: {name: Tanger-Ville, lon: null, lat: null}
-  airport: {name: Ibn Battouta, lon: null, lat: null}
-  fan_zone: {name: scenario parameter, lon: null, lat: null}
+  stadium:
+    name: Grand Stade de Tanger
+    lon: -5.858467
+    lat: 35.741163
+    sources:
+      - OpenStreetMap way/611766030 (leisure=stadium), centre of the outline
+      - "Wikidata Q3107495 (35.741211, -5.858105)"
+  pickup_points:
+    tanger_ville_station:
+      name: Tanger-Ville station
+      lon: -5.785339
+      lat: 35.770393
+      origin_group: station
+      ran_2025: true
+      sources:
+        - OpenStreetMap node/9418232000 (railway=station, "Tanger Ville - Al Boraq")
+        - "Wikidata Q3097838 (35.771607, -5.786201)"
+    corniche:
+      name: Corniche
+      lon: -5.808451
+      lat: 35.785546
+      origin_group: centre
+      ran_2025: true
+      sources:
+        - OpenStreetMap way/952957263 (amenity=parking, 0.8 ha), the largest car park within 300 m of a road named La Corniche, beside the Old Port marina
+        - "Accès Stade portal of Tanja Mobilité, 'Corniche car parks (near the Marina)'; Le Matin 2025-11-13 lists 'La Corniche' (no coordinate)"
+    place_ligue_arabe:
+      name: Place de la Ligue arabe
+      lon: -5.803418
+      lat: 35.769835
+      origin_group: centre
+      ran_2025: true
+      sources:
+        - OpenStreetMap way/564954123 (place=square, "Place de la Ligue Arabe")
+        - "Le Matin 2025-11-13 and Accès Stade portal: 'Place de la Ligue arabe (Riad Tétouan)' (no coordinate; OSM's Riad Tétouan park centre is 230 m away)"
+    place_faro:
+      name: Place Faro
+      lon: -5.811794
+      lat: 35.780862
+      origin_group: centre
+      ran_2025: true
+      sources:
+        - OpenStreetMap node/7264187086 ("La Terrasse des Paresseux", the Sour Al Maâgazine square, boulevard Pasteur)
+        - "Google plus code 8C7PQ5JQ+97P (airial.travel), decoded: 35.780938, -5.811812"
+    route_de_rabat_car_park:
+      name: route de Rabat car park
+      lon: -5.843621
+      lat: 35.746032
+      origin_group: park_and_ride
+      ran_2025: true
+      # No source gives this car park's address. Our rule: the largest car park (1.7 ha, free,
+      # surface) within 200 m of RN1, the road to Rabat, which is the Avenue des Forces Armées
+      # Royales in town. It is 1.4 km from the stadium. To confirm with Tanja Mobilité.
+      sources:
+        - OpenStreetMap way/1198259738 (amenity=parking), the largest car park within 200 m of the road RN1 inside the study area
+        - "Le Matin 2025-11-13: 'Aire de stationnement, route de Rabat' (name only, no address, no coordinate); location NOT confirmed"
+    merkala:
+      name: Merkala
+      lon: -5.814154
+      lat: 35.790391
+      origin_group: park_and_ride
+      ran_2025: true
+      sources:
+        - OpenStreetMap way/955868820 (amenity=parking, "Parkings"), on the route de la Plage Merkala
+        - "Campercontact 'Parking Plage Mercala' (35.79073, -5.81483)"
+    ibn_battouta_airport:
+      name: Ibn Battouta airport
+      lon: -5.912326
+      lat: 35.726018
+      origin_group: airport
+      ran_2025: false
+      sources:
+        - OpenStreetMap, midpoint of the Arrivals (way/222820321) and Departures (way/222820317) terminal outlines of the airport way/197769543 (aeroway=aerodrome)
+        - "Wikidata Q1433022 (35.726917, -5.916889)"
+  fan_zones:
+    # Our choice, not an official site: no source names a fan zone for Tangier in 2030, and the
+    # Africa Cup 2025 fan zone of Tangier could not be found. Both are large public spaces
+    # (areas measured on the OpenStreetMap outlines) that a shuttle could reach from the centre.
+    option_1:
+      name: Municipal beach promenade (Corniche)
+      lon: -5.79783
+      lat: 35.777564
+      why: >
+        Pedestrian esplanade of 3.1 ha along the 19.8 ha municipal beach, on the seafront,
+        1.4 km from Tanger-Ville station and 1.0 km from Place de la Ligue arabe. The largest
+        open public space on the central seafront in OpenStreetMap (2025 reports describe
+        visitors walking along the Corniche).
+      sources:
+        - OpenStreetMap way/1466111934 (highway=pedestrian, area), next to way/301724696 (natural=beach, "Plage Municipale")
+        - "Allafrica 2025-12-22, 'Tanger, carrefour de passions pour la CAN 2025': visitors walk along the Corniche (a description of the place, no coordinate)"
+    option_2:
+      name: Riad Tétouan park
+      lon: -5.800978
+      lat: 35.77032
+      why: >
+        Public park of 2.4 ha in the middle of the city, 230 m from Place de la Ligue arabe and
+        1.4 km from Tanger-Ville station, away from the seafront, so the two options are two
+        different kinds of site (seafront, inland park), 0.85 km apart.
+      sources:
+        - OpenStreetMap way/487157118 (leisure=park, "Riad Tétouan")
+        - "Le Matin 2025-11-13 and Accès Stade portal: Riad Tétouan is a 2025 shuttle pick-up (a description of the place, no coordinate)"
+  rapid_bus_ends:
+    chu_mohammed_vi:
+      name: Mohammed VI university hospital
+      lon: -5.926398
+      lat: 35.683559
+      sources:
+        - OpenStreetMap way/871505068 (CHU de Tanger-Tétouan-Al Hoceima, RN1, Ibn Batouta), in the Gueznaïa commune
+        - "Bladi 2025-08-04 names the university hospital as the western end of the line; reports of its inauguration on 2023-04-28 place the CHU Mohammed VI in the Gueznaya commune, the commune of this OSM outline (no coordinate)"
+    tanja_balia:
+      name: Tanja Balia
+      lon: -5.769094
+      lat: 35.771414
+      sources:
+        - OpenStreetMap node/3117254654 (place=suburb, "Tanja el Balia")
+        - "gps-latitude-longitude.com, address 'Tanja Balia rue 41' (35.763737, -5.764217): a district, so a wider gap is accepted"
+
+# The second source's own coordinate, for the anchors where it gives one (6 of 12), and the
+# largest gap in metres between it and the point above that we accept. The airport's source
+# gives the airport, not the terminal, and Tanja Balia's gives an address in a district, so they
+# get wider gaps.
+anchor_second_check:
+  stadium: {lon: -5.858105, lat: 35.741211, max_gap_m: 500}
+  tanger_ville_station: {lon: -5.786201, lat: 35.771607, max_gap_m: 500}
+  place_faro: {lon: -5.811812, lat: 35.780938, max_gap_m: 500}
+  merkala: {lon: -5.81483, lat: 35.79073, max_gap_m: 500}
+  ibn_battouta_airport: {lon: -5.916889, lat: 35.726917, max_gap_m: 600}
+  tanja_balia: {lon: -5.764217, lat: 35.763737, max_gap_m: 1500}
+
+# Stadium capacity for the 2030 World Cup (ticket 03). `source` is a key of config/sources.yaml.
+stadium_capacity:
+  value: 75500
+  unit: seats
+  source: stadium_capacity_frmf
+  url: https://h24info.ma/?p=950055
+  date: 2025-09-25

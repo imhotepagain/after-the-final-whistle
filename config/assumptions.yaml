@@ -82,6 +82,61 @@ layover_minutes:
   unit: minutes a bus waits at each end before turning back
   basis: Usual operating margin; our choice. It adds the same to every route.
 
+# ---- ticket 03 (#5): stadium facts. Each has ONE value in `values` (the cautious one, against
+# our hypothesis) and, where the ticket asks for a range, the other values in `alternatives`,
+# which the scripts do not read through assumption_sets(). Stadium capacity is in config/tangier.yaml.
+
+matches_in_tangier:
+  values: [9]
+  alternatives: [5]
+  role: fixed
+  unit: matches played in Tangier during the 2030 World Cup
+  basis: >
+    No source found: FIFA has not published the schedule or the list of host stadiums as of
+    2026-12-08 (reports of its inspection visit to the six Moroccan candidate cities on
+    28-29 November 2026 give no match count; config/sources.yaml, matches_tangier_no_schedule).
+    So this is a range of our own, from two facts: 101 matches are played in Morocco, Spain
+    and Portugal (104 minus the 3 opening matches in South America), over the 20 stadiums of the
+    joint bid (11 Spain, 6 Morocco, 3 Portugal), which gives 5 each if shared evenly; and 9 is
+    the most any single stadium had at the 2026 World Cup (9 at the Dallas stadium, with a
+    semi-final; FIFA, https://inside.fifa.com/en/news/dallas-stadium-messi-haaland-unai-simon-record-spain-france),
+    taken as an upper bound for a stadium proposed for matches up to the semi-final.
+    The main value is the high end, 9, the cautious one: fans' minutes lost are proportional to
+    the number of matches, so more matches make every detour cost more. The low end, 5, is in
+    `alternatives` for the stability cases of ticket 13.
+
+stadium_dropoff_buses_per_hour:
+  values: [180]
+  role: fixed
+  unit: buses per hour that can unload at the stadium before a match
+  basis: >
+    No source found: none of the reports on the 2025 shuttles (Le Matin 2025-11-13,
+    the Accès Stade portal of Tanja Mobilité) gives a number of buses, a frequency or a bay
+    count, and no transport plan of the stadium for 2030 is published. Our value is the least
+    that keeps our own largest scenario possible, not a measured limit: the heaviest flow before
+    a match is 75,500 seats x 1.0 share filled x 0.6 shuttle share / 3 h / 89 per bus = 169.7
+    buses per hour; rounding up the buses of each of the 7 pick-up points can add up to 7 more,
+    so 180. A lower value would make even the direct shuttles impossible at the 0.6 share, and
+    any higher value loosens the limit, so 180 is the cautious choice.
+    scripts/00_boundaries.py recomputes the 169.7 from the other entries and stops if this
+    value falls below it. It limits the buses unloading before a match; the post-match exit
+    is postmatch_exit_minutes below.
+
+postmatch_exit_minutes:
+  values: [60]
+  alternatives: [90, 120]
+  role: fixed
+  unit: minutes, after the final whistle, over which the fans going home by shuttle leave the stadium
+  basis: >
+    No source found: no report on the 2025 shuttles (Le Matin, Accès Stade portal)
+    says how long the shuttles took to clear the stadium, and no transport plan of the
+    stadium for 2030 is published. Our choice: 60 minutes, the shortest of the three values
+    tried (60, 90, 120). A short window is the cautious one: buses needed after the match are
+    fans / window / 89, so 60 minutes asks for the most buses, and a detour that makes the
+    round trip longer needs even more of them. The shuttles ran from 15:00 for a 20:00 match
+    in 2025, so the arrival window (3 hours) is longer than this exit window. The values 90
+    and 120 are in `alternatives` for the stability cases of ticket 13.
+
 # ---------------------------------------------------------------- routes
 
 detour_generate_minutes:

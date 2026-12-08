@@ -780,17 +780,28 @@ for minutes in sorted({REACH_MINUTES, *REACH_ALSO}):
 # ------------------------------------------------------------------ 10. uptake on today's lines
 
 print(f"\nMeasured uptake (residents within {NEAR_MINUTES} minutes' walk of a line's stops):")
+print(
+    "  Rule for the printed figures of the study: a decimal comma is a point, spaces separate "
+    "thousands, 'un peu plus de 86 700' and 'près de 400 000' give the number printed (86,700 "
+    "and 400,000), a range gives its midpoint. The study does not say whether its passengers are "
+    "boardings; they are taken as boardings (an assumption)."
+)
 complete = set(lines.loc[lines["repair"] != "incomplete", "line"])
+on_map = set(lines["line"])
 uptake_rows = []
 for row in urban.itertuples():
+    if np.isnan(row.boardings_month):
+        continue
     if row.map_line == "L19":
-        ids = list(drawn_19["stop_id"])  # drawn from the study by ticket 19
-    elif row.map_line in complete:
+        ids = list(drawn_19["stop_id"])  # drawn from the study by ticket 19, not in OSM
+        status = "stops drawn by ticket 19"
+    elif row.map_line in on_map:
         ids = {s for part in lines.loc[lines["line"] == row.map_line, "stop_ids"] for s in part}
         ids = [s for s in ids if s in stop_node]
+        status = "on the map" if row.map_line in complete else "fragment"
     else:
-        continue  # not on the map, or mapped as a fragment only
-    if np.isnan(row.boardings_month) or not ids:
+        continue  # not on the map
+    if not ids:
         continue
     nodes = np.unique([stop_node[s] for s in ids])
     minutes = dijkstra(walk, directed=True, indices=nodes, min_only=True, limit=NEAR_MINUTES)
@@ -806,24 +817,37 @@ for row in urban.itertuples():
             "ratio": daily / TRIPS / residents if residents > 0 else np.nan,
             "minutes_between_buses": row.headway,
             "stops_on_map": len(ids),
+            "status": status,
         }
     )
-uptake = pd.DataFrame(uptake_rows)
-if len(uptake) < 5 or uptake["ratio"].isna().any():
-    stop(f"uptake could be measured on {len(uptake)} lines only, or a line has nobody near it")
-uptake["outside_0_1"] = ~uptake["ratio"].between(0, 1)
-for row in uptake.itertuples():
+measured = pd.DataFrame(uptake_rows)
+for row in measured.itertuples():
+    flag = "" if 0 <= row.ratio <= 1 else "  <-- outside 0 to 1, flagged and kept"
+    used = "" if row.status != "fragment" else "  (NOT used: mapped as a fragment)"
     print(
         f"  {row.line:>4}: {row.daily_passengers:>8,.0f} boardings a day, "
-        f"{row.residents_near_stops:>9,.0f} residents near its {row.stops_on_map} stops, "
-        f"uptake {row.ratio:.4f}"
-        + ("  <-- outside 0 to 1, flagged and kept" if row.outside_0_1 else "")
+        f"{row.residents_near_stops:>9,.0f} residents near its {row.stops_on_map} stops "
+        f"({row.status}), uptake {row.ratio:.4f}{flag}{used}"
     )
+# A line mapped as a fragment has too few stops on the map: the residents near them are too few
+# and its ratio too high, so it is left out (the cautious side: uptake would rise with it).
+# Line 19's stops were drawn from the study by ticket 19; it is kept (its ratio is low).
+uptake = measured[measured["status"] != "fragment"].reset_index(drop=True)
+if len(uptake) < 5 or uptake["ratio"].isna().any():
+    stop(f"uptake could be measured on {len(uptake)} lines only, or a line has nobody near it")
 levels = np.percentile(uptake["ratio"], UPTAKE_PERCENTILES)
+osm_only = measured[measured["status"] != "stops drawn by ticket 19"]
+literal = np.percentile(osm_only["ratio"], UPTAKE_PERCENTILES)
 left_out = sorted(set(urban["map_line"]) - set(uptake["line"]))
+outside = int((~uptake["ratio"].between(0, 1)).sum())
 print(
-    f"  {len(uptake)} urban lines used; {int(uptake['outside_0_1'].sum())} outside 0 to 1. Not "
-    f"used (no passengers in the study, not on the map, or mapped as a fragment): {left_out}"
+    f"  {len(uptake)} urban lines used; {outside} outside 0 to 1. Not used (no passengers in "
+    f"the study, not on the map, or mapped as a fragment): {left_out}"
+)
+print(
+    "  For comparison, with every urban line drawn in OpenStreetMap (fragments in, line 19 "
+    f"out, {len(osm_only)} lines): low {literal[0]:.4f}, middle {literal[1]:.4f}, "
+    f"high {literal[2]:.4f}. Not used."
 )
 print(
     f"  uptake = (monthly boardings / {DAYS_PER_MONTH} / {TRIPS}) / residents near the stops; "
@@ -862,7 +886,7 @@ tally = {
     "reach_down": 0, "rows": 0,
 }  # fmt: skip
 hand = None  # the square worked out by hand
-BATCH = 60
+BATCH = 30  # lines per progress line; 20 batches of stop junctions are walked from at once
 
 
 def removed_line(line: str, s: int):
@@ -876,14 +900,20 @@ def removed_line(line: str, s: int):
     return cache[line]
 
 
+# Walking minutes from every junction holding a stop of a candidate line to every junction with
+# residents, computed once for all lines (stops shared by several lines are walked once).
+walk_to = np.empty((len(CANDIDATE_NODES), PN), dtype=np.float32)
+for a in range(0, len(CANDIDATE_NODES), BATCH * 20):
+    part = CANDIDATE_NODES[a : a + BATCH * 20]
+    walk_to[a : a + len(part)] = dijkstra(walk, directed=True, indices=part)[:, POP_NODES]
+print(
+    f"  walking minutes from the {len(CANDIDATE_NODES):,} stop junctions to the {PN:,} junctions "
+    f"with residents: done, {time.time() - started:.0f} s since the start",
+    flush=True,
+)
+batch_pos = candidate_pos
 for start in range(0, len(scored), BATCH):
     batch = scored.iloc[start : start + BATCH]
-    batch_nodes = np.unique(
-        np.concatenate([stops_of[r]["node"].to_numpy() for r in batch["route_id"]])
-    )
-    batch_pos = {node: i for i, node in enumerate(batch_nodes)}
-    # walking minutes from every stop of the batch to every junction with residents
-    walk_to = dijkstra(walk, directed=True, indices=batch_nodes)[:, POP_NODES].astype(np.float32)
     for code, route in zip(range(start, start + len(batch)), batch.itertuples(), strict=True):
         its = stops_of[route.route_id]
         nodes = its["node"].to_numpy()
@@ -919,11 +949,13 @@ for start in range(0, len(scored), BATCH):
                 onward_all, without = base["one_ride"], base["one_change"]
             # b[i, d]: wait, ride to the stop where one gets off, then onward (one change allowed)
             via = headway / 2 + (ride[:, :, None] + onward_all[nodes][None, :, :]).min(axis=1)
+            # junctions whose journey can change: the line can beat the time without it (lower
+            # bound: the nearest stop on foot + the quickest boarding), or, for a reroute, the
+            # line's old path mattered to them
+            could = (nearest_walk[:, None] + via.min(axis=0)[None, :]) < without
             if is_reroute:
-                pick = np.arange(PN)
-            else:
-                could = (nearest_walk[:, None] + via.min(axis=0)[None, :]) < without
-                pick = np.nonzero(could.any(axis=1))[0]
+                could |= without != base["one_change"]
+            pick = np.nonzero(could.any(axis=1))[0]
             with_line = (walk_c[:, pick].T[:, :, None] + via[None, :, :]).min(axis=1)
             after = np.minimum(without[pick], with_line)
             saving = base["one_change"][pick] - after  # junction x destination, minutes per trip
@@ -986,7 +1018,11 @@ for start in range(0, len(scored), BATCH):
                             "route": route, "node": pick[k], "per_trip": per_trip[k],
                             "saving": saving[k], "nodes": nodes, "km": km, "headway": headway,
                         }  # fmt: skip
-    print(f"  {min(start + BATCH, len(scored)):,} of {len(scored):,} lines", flush=True)
+    print(
+        f"  {min(start + BATCH, len(scored)):,} of {len(scored):,} lines, "
+        f"{time.time() - started:.0f} s since the start",
+        flush=True,
+    )
 
 # ------------------------------------------------------------------ 12. tables
 

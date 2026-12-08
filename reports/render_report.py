@@ -1,7 +1,8 @@
 """Render reports/report.md to a self-contained HTML page and an A4 PDF.
 
 Run from the repository root:
-    uv run --with markdown --with pillow python reports/render_report.py
+    uv run --with markdown --with pillow python reports/render_report.py           # English
+    uv run --with markdown --with pillow python reports/render_report.py rapport   # French
 
 Figures are embedded as JPEG (at most 1,600 px wide) so that the PDF stays under the
 1,000 KB limit of scripts/check_repo.py. The PDF is printed by headless Google Chrome;
@@ -15,14 +16,18 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 
 import markdown
 from PIL import Image
 
 HERE = pathlib.Path(__file__).resolve().parent
-SRC = HERE / "report.md"
-HTML = HERE / "report.html"
-PDF = HERE / "report.pdf"
+# Optional argument: the file stem, "report" (English, default) or "rapport" (French).
+STEM = sys.argv[1] if len(sys.argv) > 1 else "report"
+LANG = "fr" if STEM == "rapport" else "en"
+SRC = HERE / f"{STEM}.md"
+HTML = HERE / f"{STEM}.html"
+PDF = HERE / f"{STEM}.pdf"
 CHROME = os.environ.get(
     "CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 )
@@ -72,7 +77,7 @@ def main() -> None:
     body = markdown.markdown(SRC.read_text(encoding="utf-8"), extensions=["tables", "fenced_code"])
     body = re.sub(r'src="(figures/[^"]+\.png)"', embed, body)
     HTML.write_text(
-        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        f'<!doctype html><html lang="{LANG}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>After the Final Whistle</title><style>{CSS}</style></head>"
         f"<body>{body}</body></html>",

@@ -152,11 +152,128 @@ detour_limit_minutes:
     A judgement about what fans accept, and the one that most decides the result. So we do
     not average over it: the recommendation is stated separately for each value.
 
-stop_spacing_m:
-  values: [400]
+# ---- route settings (tickets 10 to 13), committed on 8 Dec 2026 before any route is scored.
+# Several follow the audit of the method (docs/audit.md); the finding is named in the basis.
+
+min_stop_spacing_m:
+  values: [300]
   role: fixed
-  unit: metres between stops along a new route
-  basis: Usual spacing for urban bus stops; our choice. The same for every route.
+  unit: metres, the smallest gap between two stops of a new line
+  basis: >
+    Ticket 10's proposal; our choice. It replaces stop_spacing_m. Closer stops reach more
+    residents at no cost in time, since bus speed is an average with stops included: this
+    leans toward our routes and is named as a limit (audit, finding 37).
+
+bus_road_types:
+  values: [[motorway, motorway_link, trunk, trunk_link, primary, primary_link, secondary, secondary_link, tertiary, tertiary_link, unclassified, residential]]
+  role: fixed
+  unit: OpenStreetMap road types a 12 m bus may use
+  basis: >
+    A rule, not a pick: a road type is allowed only if today's mapped bus lines already run
+    on it. scripts/07_routes.py measures the share of today's bus-km on each type, prints it,
+    and stops if a type listed here carries none. Service roads, living streets, tracks and
+    footways are left out.
+
+min_turn_diameter_m:
+  values: [25]
+  role: fixed
+  unit: metres, the smallest roundabout (outer diameter) on which a 12 m bus can turn
+  basis: >
+    Ticket 10's figure; no source found yet for a standard, so it is our choice. A smaller
+    value gives more possible line ends, in both runs alike.
+
+transfer_min_lines:
+  values: [3]
+  role: fixed
+  unit: bus lines with a stop within transfer_radius_m for a place to count as a transfer point
+  basis: >
+    Ticket 10's proposal; our choice. A stricter rule leaves fewer starting points for the
+    separate lines of Run B, so it leans toward our own proposal (audit, table of assumptions).
+
+transfer_radius_m:
+  values: [300]
+  role: fixed
+  unit: metres around a possible line end in which the lines are counted
+  basis: Ticket 10's proposal; our choice. Same remark as transfer_min_lines.
+
+end_search_km:
+  values: [1]
+  role: fixed
+  unit: km past the edge of a desert district within which a line may end
+  basis: Ticket 10's proposal; our choice. The trim rule cuts any last stretch that reaches nobody.
+
+via_hexagons_per_desert:
+  values: [{base: 3, wider: 5}]
+  role: fixed
+  unit: most-populated hexagons of each desert group used as via-points
+  basis: >
+    A choice of ours, not a measurement. The base candidate set uses 3; the wider set uses 5
+    and exists only as a stability case in ticket 13, to test whether the pick depends on how
+    narrow the candidate set is.
+
+bus_speed_main_road_kmh:
+  values: [null, 25]
+  role: order
+  unit: km/h on trunk, primary and secondary roads on a match day; null = the same speed on every street
+  basis: >
+    No measurement. The speeds we have (bus_speed_matchday_kmh) are averages over whole lines.
+    A direct route uses main roads and a detour leaves them for district streets, so one speed
+    everywhere understates what a detour costs fans (audit, finding 10). The value 25 times
+    main roads faster and every other street at bus_speed_matchday_kmh, from the km by road
+    type stored with each route, without changing any path. It is a case to test, not a fact.
+
+horizon_days:
+  values: [30, 365, 1825]
+  role: order
+  unit: days after the tournament over which residents' minutes saved are counted
+  basis: >
+    A judgement, reported for each value and never averaged (plan section 6). 30 days is the
+    short one, the length of the tournament itself; then one year and five years. A longer
+    horizon favours longer detours, which helps our hypothesis (audit, finding 7), so every
+    headline leads with the payback in days.
+
+fleet_slack_share:
+  values: [0, 0.1, 0.2]
+  role: order
+  unit: extra buses after the match that the chosen shuttles may need, as a share of what the direct shuttles need
+  basis: >
+    No figure exists for the buses free for shuttles on a match day; the direct shuttles
+    alone may need more than the 280 buses the city bought. So the fleet limit is set against
+    the direct shuttles, before scoring (audit, finding 9): 0 = no extra bus at all.
+
+fleet_available_matchday:
+  values: [280]
+  role: fixed
+  unit: buses; reported next to the buses the shuttles need, not a limit in the programme
+  basis: >
+    Buses bought for the new operator in 2025 (docs/bus-data-check.md, Le360 of 14 Dec 2025).
+    How many are free for shuttles on a match day is not known.
+
+max_clearance_minutes:
+  values: [120]
+  role: fixed
+  unit: minutes to clear the stadium; reported as a check of the whole plan, not a limit in the programme
+  basis: >
+    Our choice. As ticket 11 computes it, the time to clear the stadium is the same for every
+    choice of routes, so it cannot tell a detour from a direct route (audit, finding 9).
+
+everyday_budget_share:
+  values: [0.02, 0.05, 0.1]
+  role: order
+  unit: bus-km a year the new everyday lines may add, as a share of today's network (line study, 2018-2019)
+  basis: >
+    A judgement: no budget for new lines is published. Reported for each value. Bus-km a year
+    of a line = 2 x length x departures a day x operating_days_per_year, with departures a
+    day = service hours x 60 / minutes between buses.
+
+terminal_spare_lines:
+  values: [2]
+  alternatives: [1]
+  role: fixed
+  unit: new line ends an existing terminal can take
+  basis: >
+    No data on terminal space. A tight value holds back the extensions and separate lines of
+    Run B, which would favour our own proposal, so the main value is the looser one.
 
 # ---------------------------------------------------------------- every day after
 
@@ -375,3 +492,124 @@ school_age_share_of_under_15:
   role: fixed
   unit: share of residents under 15 who are of school age (6 to 14)
   basis: Nine of the fifteen years of age; assumes ages are evenly spread.
+
+# ---- everyday lines (ticket 12), committed on 8 Dec 2026 before any route is scored
+
+bus_speed_everyday_kmh:
+  values: [11, 15]
+  role: order
+  unit: km/h, average speed of a bus on a normal day, stops included
+  basis: >
+    Both measured in the line study (pages 22 and 25): 15 is the average of the urban lines,
+    about 11 the slowest of them. Used for today's lines and for new ones alike.
+
+trips_per_day:
+  values: [2]
+  role: fixed
+  unit: trips a resident who uses the line makes on it each day (out and back)
+  basis: >
+    Our choice. Uptake is therefore a share of residents, not boardings per resident: it is
+    measured as (a line's daily boardings / 2) / residents near its stops, so that a return
+    journey is not counted twice (audit, finding 4).
+
+uptake:
+  values: [{rule: "10th, 50th and 90th percentile over the urban lines of the study", file: data/processed/uptake_measured.csv}]
+  role: fixed
+  unit: share of the residents within 10 minutes' walk of a line's stops who use it on a day
+  basis: >
+    Measured, not chosen: for each urban line of the 2018-2019 line study that is on our map,
+    (monthly boardings / 30 / 2) / residents within 10 minutes' walk of its stops (the largest
+    walking threshold, so the lowest uptake). The low, middle and high values are the 10th,
+    50th and 90th percentiles over those lines; the rule is fixed here before measuring and
+    scripts/10_stress_test.py reads the three numbers from the file. It counts transfer
+    boardings and passengers from farther away, so it is an upper bound for residents near
+    the stops; and lines exist where demand was highest, so a new line in an outlying
+    district may sit at the low end. Every headline leads with the low value.
+
+saving_cap_minutes:
+  values: [10, 15, 20]
+  role: order
+  unit: minutes, the largest saving counted per trip
+  basis: >
+    A judgement, reported for each value, lowest first. Journeys today are modelled on formal
+    buses only; residents far from a stop probably use grand taxis, so their real saving is
+    smaller than walk + wait + ride suggests (audit, finding 12).
+
+everyday_headway_minutes:
+  values: [median_of_urban_lines]
+  role: fixed
+  unit: minutes between buses on a new everyday line (shuttle legacy or separate line)
+  basis: >
+    A rule, not a design choice: the median of the stated minutes between buses of today's
+    urban lines (line study, data/raw/trackbest_lines.csv), computed by scripts/09_daily_score.py.
+    New lines of Run A and Run B get the same value, so neither gains from running more
+    often (audit, finding 11). An extended or rerouted line keeps its own stated value.
+
+existing_headway_factor:
+  values: [1, 0.68]
+  role: order
+  unit: factor applied to the 2018-2019 minutes between buses of today's lines
+  basis: >
+    The line study describes the fleet of 190 buses; 280 were bought in 2025. If they run on
+    the same lines, buses come 190 / 280 = 0.68 times as far apart, today's waits are shorter
+    and every saving smaller (audit, finding 11). 1 = the 2018-2019 frequencies.
+
+destinations:
+  values:
+    - {name: equal, centre: 0.3333, station: 0.3333, job_zones: 0.3334}
+    - {name: no_station, centre: 0.5, station: 0.0, job_zones: 0.5}
+  role: order
+  unit: weight of each destination in the average journey time saved (adds up to 1)
+  basis: >
+    No trip survey exists, so the main weights are equal: we do not choose one. The centre is
+    OpenStreetMap's own point for the city (config/tangier.yaml, city_centre), the station is
+    Tanger-Ville. Both are also where shuttles start, so the saving of a line that ends there
+    is partly built in: the second set drops the station (audit, finding 13). Job zones are
+    chosen by rule: OpenStreetMap industrial and commercial outlines (touching ones merged),
+    largest first, until they hold job_zone_land_share of that land in the study area; each
+    is a destination at its centre, weighted by its area. HCP publishes the business census
+    for the prefecture only, so no job count is placed.
+
+job_zone_land_share:
+  values: [0.8]
+  role: fixed
+  unit: share of the study area's industrial and commercial land the chosen job zones must hold
+  basis: Ticket 12's 80% rule, applied to land area because jobs by commune are not published.
+
+operating_days_per_year:
+  values: [365]
+  role: fixed
+  unit: days a year an everyday line runs
+  basis: Urban lines run every day (line study). It enters the running cost only.
+
+access_threshold_minutes:
+  values: [45]
+  alternatives: [30, 60]
+  role: fixed
+  unit: minutes, door to destination, within which a place counts as within reach
+  basis: Ticket 12's value; our choice. A reported figure only; 30 and 60 are given beside it.
+
+# ---- the case every headline sentence uses, fixed on 8 Dec 2026 before any route is scored
+
+headline_case:
+  values:
+    - shuttle_share: 0.6
+      origin_split: balanced
+      bus_speed_matchday_kmh: 11
+      bus_speed_main_road_kmh: 25
+      growth_pace: 0
+      bus_speed_everyday_kmh: 11
+      saving_cap_minutes: 10
+      existing_headway_factor: 0.68
+      destinations: equal
+      fleet_slack_share: 0
+      everyday_budget_share: 0.02
+  role: fixed
+  unit: the value of each multi-valued entry used for the headline sentences
+  basis: >
+    Chosen before any result, on the side that works against detours (audit, finding 14):
+    most fans on the shuttles, slow buses, faster main roads, no growth, the lowest saving cap,
+    today's lines running more often, no extra bus, the smallest budget. Uptake is at its low
+    measured value and matches at their main value. The detour cap and the horizon are not in
+    this list: results are given for each of their values. If this case returns "no detour",
+    that is the headline.

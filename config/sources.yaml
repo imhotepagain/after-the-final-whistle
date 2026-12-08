@@ -51,6 +51,18 @@ tanja_mobilite_acces_stade:
     (shuttleInfo: first departure after the match "à la fin du match", last departure
     "1h30 après la fin du match", used for postmatch_exit_minutes). No number of buses,
     frequency at the stadium or bay count: for the drop-off capacity, no source found.
+    The file names carry a build hash and change at the portal's next deployment. Read on
+    2026-12-08; the three files are kept in data/raw/tanja_mobilite_portal/ (not committed),
+    first 16 hex digits of their sha256: 0039b52c22d3bac8.js 1fd4e18b78afaacd,
+    42c52396a502aeca.js 094a38633076675c, aadb6ee4bdb71910.js 4874606ff4ad8ac0.
+    The Wayback Machine lists an archived copy of each (looked up on 2026-12-08, not opened by us:
+    a person must check that each holds the quoted text):
+    https://web.archive.org/web/20260202002123/https://acces-stade.tanja-mobilite.ma/_next/static/chunks/0039b52c22d3bac8.js
+    https://web.archive.org/web/20251222123244/https://acces-stade.tanja-mobilite.ma/_next/static/chunks/42c52396a502aeca.js
+    https://web.archive.org/web/20251222081632/https://acces-stade.tanja-mobilite.ma/_next/static/chunks/aadb6ee4bdb71910.js
+    The portal shows four shuttle departure points in 2025 (station, Corniche, Place de la Ligue
+    arabe, route de Rabat parking area) and names three meeting points in its text; it does not
+    name Merkala or Place Faro as departure points.
 
 wikidata_anchors:
   name: Wikidata coordinates (P625) of the stadium, Tanger-Ville station and the Grand Socco
@@ -80,6 +92,21 @@ shuttle_2025_reports:
     (La Corniche near the Marina, Tanger-Ville station, Place de la Ligue arabe, Merkala, the
     route de Rabat car park) and a 15:00 start. None gives a number of buses, a frequency or a
     bay count. The coordinates and the post-match times are in tanja_mobilite_acces_stade.
+    Place Faro is not in these reports; it comes only from medias24_guide_can_2025.
+
+medias24_guide_can_2025:
+  name: Médias24 article of 27 Nov 2025, practical guide to Tangier for the Africa Cup (the only source naming Place Faro as a 2025 shuttle point)
+  url: https://medias24.com/2025/11/27/tanger-can-2025-guide-pratique-1580761/
+  licence: Press article (cite source and date)
+  notes: >
+    NOT CONFIRMED. Cited in docs/bus-data-check.md (30 Nov 2026) as the second source that adds
+    Place Faro to the 2025 pick-up points; that is the only basis of
+    anchors.pickup_points.place_faro.ran_2025 in config/tangier.yaml. The sentence naming Place
+    Faro is not quoted here: both attempts to re-read the page on 2026-12-08 returned a
+    bot-check page. The Wayback Machine lists a copy (looked up on 2026-12-08, not opened by us):
+    https://web.archive.org/web/20251128042548/https://medias24.com/2025/11/27/tanger-can-2025-guide-pratique-1580761/
+    A person must open it and quote the sentence here. If it does not name Place Faro as a 2025
+    shuttle point, place_faro.ran_2025 becomes false and "6 of the 7" becomes "5 of the 7".
 
 fifa_bid_evaluation_2030:
   name: FIFA World Cup 2030 Bid Evaluation Report (Morocco / Portugal / Spain)

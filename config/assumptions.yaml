@@ -173,7 +173,7 @@ min_stop_spacing_m:
     leans toward our routes and is named as a limit (audit, finding 37).
 
 bus_road_types:
-  values: [[motorway, motorway_link, trunk, trunk_link, primary, primary_link, secondary, secondary_link, tertiary, tertiary_link, unclassified, residential]]
+  values: [[trunk, trunk_link, primary, primary_link, secondary, secondary_link, tertiary, tertiary_link, unclassified, residential]]
   role: fixed
   unit: OpenStreetMap road types a 12 m bus may use
   basis: >
@@ -181,6 +181,12 @@ bus_road_types:
     on it. scripts/07_routes.py measures the share of today's bus-km on each type, prints it,
     and stops if a type listed here carries none. Service roads, living streets, tracks and
     footways are left out.
+    Ruling of the team leader, 8 Dec 2026 23:50, applying this basis after the rule stopped
+    ticket 10: motorway and motorway_link are removed. Today's mapped bus lines carry 0 km on
+    either (check_10: 0 of 1,350 bus-km on the network; 0.05 km of the 6.17 km of
+    motorway_link lies within 20 m of a bus line). The bias audit of ticket 10 found that no
+    motorway or motorway_link edge remains in the largest strongly connected piece the
+    generator keeps, so the removal changes no route and no direct time.
 
 min_turn_diameter_m:
   values: [25]

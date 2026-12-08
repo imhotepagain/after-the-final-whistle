@@ -166,7 +166,7 @@ Under the written rule, 135 hexagons are far. Seven groups pass the 1,000-reside
 | D7 | Médina | 1 | 1,276 | 1,276 |
 | **All 7** | | **42** | **36,046** | **30,905** |
 
-*Source: `desert_centres.parquet` and `cluster_diagnostics.csv` (ticket 08, script `scripts/06_deserts.py`, branch `deserts`, no PR yet). Zones as given in that table.*
+*Source: `desert_centres.parquet` and `cluster_diagnostics.csv` (ticket 08, script `scripts/06_deserts.py`, branch `deserts`, draft PR #36). Zones as given in that table.*
 
 Three of the seven groups and 23,831 of the 36,046 residents are in Gueznaia. With Gueznaia's hexagons never counted as far, 4 groups remain, holding 12,215 residents, of whom 10,664 are beyond 10 minutes: 14.2% of all residents beyond 10 minutes, or 21.1% of those who live outside Gueznaia's hexagons. Médina has 23,581 residents beyond 10 minutes, but only 2,623 of them are in a desert group.
 
@@ -190,7 +190,7 @@ The desert groups are thinly populated outskirts (1,164 residents per km² on av
 
 ![Desert groups and neighbourhood types](figures/deserts_map.png)
 
-*Figure 4. Desert groups D1 to D7 under the written rule (hatched), over the four k-means neighbourhood types (colours, a description only). Numbers 1 to 5 are the hexagons chosen for an imagery check. The figure's legend says 'checked'; the check has not been done yet (section 7). Lines and stops drawn are today's network; the rule uses the 2030 stops. Source: `figures/deserts_map.png`, branch `deserts-map` (ticket 09, script `scripts/06b_deserts_map.py`), still under review.*
+*Figure 4. Desert groups D1 to D7 under the written rule (hatched), over the four k-means neighbourhood types (colours, a description only). Numbers 1 to 5 are the hexagons chosen for an imagery check. The figure's legend says 'checked'; the check has not been done yet (section 7). Lines and stops drawn are today's network; the rule uses the 2030 stops. Source: `figures/deserts_map.png`, branch `deserts-map` (ticket 09, script `scripts/06b_deserts_map.py`, draft PR #37), still under review.*
 
 ## 6. Routes
 
@@ -254,7 +254,7 @@ These are committed first versions. They are not yet integrated with each other,
 
 ## 8. Reproducibility
 
-Everything runs from the repository (github.com/imhotepagain/after-the-final-whistle) with Python 3.11 and `uv`:
+With Python 3.11 and `uv`. On `main`, `run_all.py` covers scripts 00 to 03; the scripts behind sections 4 and 5 are in draft PRs #32 to #37 (branches below):
 
 ```bash
 uv sync
@@ -265,4 +265,4 @@ uv run python scripts/check_repo.py     # settings, HCP file, no stray data
 - Every uncertain value is in `config/assumptions.yaml`, with its role, unit, basis and other values; every dataset is in `config/sources.yaml` with its link, licence and date pulled. Data files are not committed, except the HCP file; the scripts download what they need.
 - Each script checks its own merge tests and stops with a clear message if one fails. The walking-access script runs in about 11 seconds.
 - Scripts: `00_boundaries.py`, `01_hcp_tables.py`, `02_bus_network.py`, `03_population_grid.py`, `03b_bus_network_2030.py`, `04_walk_access.py`, `05_hexagons.py`, `06_deserts.py`, `06b_deserts_map.py`; the route scripts `07_routes.py` to `10_stress_test.py` are on their build branches.
-- The results in this report come from the branches `walk-access` (PR #34), `hexagons` (PR #35), `bus-network-2030` (PR #33), `anchors` (PR #32), `deserts`, `deserts-map` and `audit` (PR #31), run on the real data on 8 December 2026.
+- The results in this report come from the branches `walk-access` (PR #34), `hexagons` (PR #35), `bus-network-2030` (PR #33), `anchors` (PR #32), `deserts` (PR #36), `deserts-map` (PR #37) and `audit` (PR #31), run on the real data on 8 December 2026.

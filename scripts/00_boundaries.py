@@ -202,10 +202,10 @@ print(
 print(
     f"Stadium capacity {capacity['value']:,} seats ({capacity['source']}, {capacity['date']}). "
     f"Matches in Tangier {assumptions['matches_in_tangier']['values']} "
-    f"(other case {assumptions['matches_in_tangier'].get('alternatives')}). "
+    f"(other cases {assumptions['matches_in_tangier'].get('alternatives', 'none')}). "
     f"Drop-off {dropoff} buses per hour against {heaviest_flow:.1f} needed by the largest scenario. "
     f"Post-match exit {assumptions['postmatch_exit_minutes']['values']} min "
-    f"(other cases {assumptions['postmatch_exit_minutes'].get('alternatives')})"
+    f"(other cases {assumptions['postmatch_exit_minutes'].get('alternatives', 'none')})"
 )
 
 # 6. Save the table and a map: the zones, then the anchors on top.
@@ -232,8 +232,8 @@ label_offsets = {
     "option_2": (7, -14, "left"),
     "tanger_ville_station": (7, 6, "left"),
     "tanja_balia": (7, -3, "left"),
-    "stadium": (-9, -12, "right"),  # the labels below are on the whole-area map
-    "route_de_rabat_car_park": (6, 9, "left"),
+    "stadium": (9, 6, "left"),  # the labels below are on the whole-area map
+    "route_de_rabat_car_park": (-6, 6, "right"),
     "ibn_battouta_airport": (0, -14, "center"),
     "chu_mohammed_vi": (7, -12, "left"),
 }

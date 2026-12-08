@@ -29,30 +29,43 @@ osm:
 
 # ---- ticket 03 (#5): anchors and stadium facts
 osm_anchors:
-  name: OpenStreetMap, the 12 anchor points (stadium, 7 pick-up points, 2 fan zones, 2 ends of the rapid-bus line)
-  url: https://overpass-api.de/api/interpreter
+  name: OpenStreetMap, the anchor points (stadium, pick-up points, fan zones, ends of the rapid-bus line)
+  url: https://www.openstreetmap.org
   licence: ODbL (attribute OpenStreetMap contributors)
   pulled: 2026-12-08
   notes: >
-    Each point's OpenStreetMap object is named in config/tangier.yaml (key osm). Read by hand
-    through Overpass and Nominatim queries; the script does not download them.
+    The OpenStreetMap object of each point is named in its `sources` in config/tangier.yaml.
+    Read by hand (object pages, Nominatim lookups and Overpass queries); the script does not
+    download them.
+
+tanja_mobilite_acces_stade:
+  name: Accès Stade portal of Tanja Mobilité, the 2025 stadium shuttles (pick-up points, car parks, times)
+  url: https://acces-stade.tanja-mobilite.ma
+  licence: Public web portal of the operator (cite source and date)
+  pulled: 2026-12-08
+  notes: >
+    Coordinates and times are in the portal's JavaScript files, /_next/static/chunks/:
+    42c52396a502aeca.js (shuttle points trainStation, corniche, leagueArabSquare, parkingArea),
+    aadb6ee4bdb71910.js (car parks, among them 'Aire de Stationnement - Route de Rabat' and
+    'Parking Merkala'; transport hubs, among them the airport), and 0039b52c22d3bac8.js
+    (shuttleInfo: first departure after the match "à la fin du match", last departure
+    "1h30 après la fin du match", used for postmatch_exit_minutes). No number of buses,
+    frequency at the stadium or bay count: for the drop-off capacity, no source found.
 
 wikidata_anchors:
-  name: Wikidata coordinates (P625) of the stadium, Tanger-Ville station and Ibn Battouta airport
+  name: Wikidata coordinates (P625) of the stadium, Tanger-Ville station and the Grand Socco
   url: https://www.wikidata.org
   licence: CC0
   pulled: 2026-12-08
-  notes: Items Q3107495 (stadium), Q3097838 (station), Q1433022 (airport). Second source for those three points.
+  notes: Items Q3107495 (stadium), Q3097838 (station), Q5595107 (Grand Socco). Second source for those points.
 
 second_map_points:
-  name: Other maps used as second source for three anchors (Merkala, Place Faro, Tanja Balia)
-  url: https://www.campercontact.com/en/marokko/tanger-tetouan-al-hoceima/tanger/63854/parking-plage-mercala
+  name: Other web maps used as second source for two anchors (Place Faro, Tanja Balia)
+  url: https://airial.travel/attractions/morocco/tanger/terrasse-des-paresseux-faro-square-b9B1NMBX
   licence: Website content, cited for a coordinate only
   pulled: 2026-12-08
   notes: >
-    Merkala: Campercontact, "Parking Plage Mercala", 35.79073, -5.81483 (the url above).
-    Place Faro: plus code Q5JQ+97P of "Terrasse des Paresseux / Faro Square" on
-    https://airial.travel/attractions/morocco/tanger/terrasse-des-paresseux-faro-square-b9B1NMBX,
+    Place Faro: plus code Q5JQ+97P of "Terrasse des Paresseux / Faro Square" (the url above),
     decoded against Tangier to 35.780938, -5.811812.
     Tanja Balia: https://www.gps-latitude-longitude.com/gps-coordinates-of-tanja-balia-rue-41-n13-tanger-maroc
     (an address on rue 41, 35.763737, -5.764217, an aggregator: one source only).
@@ -60,27 +73,28 @@ second_map_points:
 shuttle_2025_reports:
   name: Reports on the free stadium shuttles of 13 November 2025 (Tanja Mobilité, "Accès Stade")
   url: https://lematin.ma/sports/tanja-mobilite-lance-acces-stade-pour-guider-les-supporters-a-tanger/313446
-  licence: Press article and public portal (cite source and date)
-  pulled: 2026-12-08
-  notes: >
-    Le Matin 2025-11-13, the Industrie du Maroc and MAP dispatches of the same day,
-    and the portal https://acces-stade.tanja-mobilite.ma give the pick-up points and a 15:00
-    start. None gives a number of buses, a frequency, a bay count or how long the stadium took
-    to empty: for the drop-off capacity and the post-match exit window, no source found
-    (config/assumptions.yaml, stadium_dropoff_buses_per_hour and postmatch_exit_minutes).
-
-stadium_capacity_frmf:
-  name: Capacity of the Grand Stade de Tanger after its renovation, 75,500 seats
-  url: https://h24info.ma/?p=950055
   licence: Press article (cite source and date)
   pulled: 2026-12-08
   notes: >
-    H24info (MAP dispatch), 2025-09-25: the architect Anouar Amraoui, in a video published on the
-    site of the Royal Moroccan Football Federation (FRMF), gives 75,500 seats and says it meets
-    FIFA's requirements for 2030. We did not find the FRMF page itself. Wikipedia repeats
-    75,500 as the legal capacity (citing SNRT, 2025-12-18). Other figures found: 75,600
-    (stadiumdb), 80,000 (SBP, architects), 87,000 (Hespress, Atalayar, an expansion study),
-    68,000 (CAF, AFCON page, the old figure). FIFA has not confirmed a figure for 2030.
+    Le Matin 2025-11-13 and the MAP dispatches of the same day give the pick-up points
+    (La Corniche near the Marina, Tanger-Ville station, Place de la Ligue arabe, Merkala, the
+    route de Rabat car park) and a 15:00 start. None gives a number of buses, a frequency or a
+    bay count. The coordinates and the post-match times are in tanja_mobilite_acces_stade.
+
+fifa_bid_evaluation_2030:
+  name: FIFA World Cup 2030 Bid Evaluation Report (Morocco / Portugal / Spain)
+  url: https://digitalhub.fifa.com/m/1213a790af2911ab/original/FIFA-World-Cup-2030-Bid-Evaluation-Report.pdf
+  licence: FIFA publication (cite source and date)
+  pulled: 2026-12-08
+  notes: >
+    Published by FIFA on 29 November 2024. Grand Stade de Tanger: gross capacity 75,600, highest
+    proposed match category semi-final (PDF page 63, table; page 70, text: "which will increase
+    the gross capacity to 75,600"). Used for stadium_capacity in config/tangier.yaml. Page 95:
+    for its cost estimate FIFA assumed 14 stadiums "with matches equally allocated to each
+    stadium" (101 matches in the three host countries), used in the range of matches_in_tangier.
+    Other capacity figures found by the first builder: 75,500 (H24info / MAP, 2025-09-25,
+    quoting the architect), 80,000 (SBP, architects), 87,000 (an expansion study), 68,000 (the
+    old CAF figure). The FIFA figure is the official one for 2030.
 
 matches_tangier_no_schedule:
   name: FIFA schedule of the 2030 World Cup (not published)
@@ -88,9 +102,10 @@ matches_tangier_no_schedule:
   licence: Press article (cite source and date)
   pulled: 2026-12-08
   notes: >
-    No source found for the number of matches in Tangier. This article (29 Nov 2026) reports
-    FIFA's technical visit to the Grand Stade de Tanger and gives no match count. How the range
-    in config/assumptions.yaml (matches_in_tangier) was built is in its basis.
+    No source found for the number of matches in Tangier. Neither this article on FIFA's
+    technical visit to the Grand Stade de Tanger nor FIFA's bid evaluation report
+    (fifa_bid_evaluation_2030) gives a match count per stadium. How the range in
+    config/assumptions.yaml (matches_in_tangier) was built is in its basis.
 
 ghs_pop:
   name: GHSL population grid, 100 m, epoch 2020 (GHS-POP R2023A)

@@ -1,0 +1,268 @@
+# After the Final Whistle
+
+**Who in Tangier lives far from a formal bus stop, and could World Cup 2030 shuttle routes be kept as everyday lines for them?**
+
+Team vastech. Datathon Data-Territoires 2026 (HCP), theme *Urbanisation, habitat et mobilité*. Final report, 8 December 2026.
+
+Repository: github.com/imhotepagain/after-the-final-whistle
+
+## Summary
+
+We put HCP's 2024 census population of Tangier's seven zones (1,395,900 residents) on a 100 m grid and measured, along the walking network of OpenStreetMap, how long each resident walks to the nearest formal bus stop.
+
+- **On the 2030 stop table** (today's mapped stops, plus line 19 as drawn from the 2018-2019 line study, plus the planned rapid-bus stations), **74,972 residents (5.4%) live more than 10 minutes' walk from a stop**. On today's mapped stops alone the figure is 80,792 (5.8%).
+- The figure depends on choices we made, and we report each value: 98,050 (7.0%) if stops served only by regional or industrial lines are left out; 199,367 (14.3%) under a second population pattern; about 105,000 and 57,000 at walking speeds of 4 and 5 km/h.
+- Gueznaia and Médina hold about the same number of these residents (24,770 and 23,581). Gueznaia has the highest share on the main grid (27.9%), but which zone comes first changes with the method.
+- A written rule, fixed before any result, finds 7 groups of neighbouring hexagons where most residents are far from a stop. They hold 30,905 residents beyond 10 minutes (36,046 residents in all): **41.2% of all residents beyond 10 minutes, under half with our rule as fixed** (58.7% if a hexagon counted as far at 40% instead of 50%; 56.5% with the other stop definition).
+- The route method (shuttle detours scored against the direct shuttle and against the city's own alternatives, by an integer programme) is specified and audited. Its first scripts are committed, but it was not run on Tangier before the deadline (section 6).
+
+## 1. Problem
+
+The free shuttles of a large event usually stop when the event ends. Tangier will host World Cup 2030 matches at the Grand Stade, and in 2025 the city already ran free shuttles from several pick-up points to the stadium. Meanwhile some residents live far from any formal bus stop.
+
+We ask two questions. First, a diagnosis: who lives far from a formal bus stop, and where? Second, a test: could a match-day shuttle be detoured through those districts, then kept after the tournament as an everyday line, and would that be worth what it costs fans and the city? The answer "no detour is worth its cost" is a valid result, and the method is built so that it can give it. The baseline, the direct shuttle and today's network, is scored like any other option.
+
+We measure formal bus access only: the walk to a mapped stop of a line. We do not measure how often buses come, and the data hold no grand or petit taxis, which carry many trips in Tangier.
+
+## 2. Data
+
+| Source | What we use | Licence |
+|---|---|---|
+| HCP, RGPH 2024 | Population of the 7 study zones, total 1,395,900; zone rates of illiteracy, unemployment and slum housing | HCP, cite source and date |
+| GHSL GHS-POP 2020, 100 m (JRC) | Where people live inside each zone (the spatial pattern only) | CC BY 4.0 |
+| GHSL GHS-BUILT-S 2015 and 2020 (JRC) | Built-up growth per hexagon | CC BY 4.0 |
+| OpenStreetMap (pulled 30 Nov 2026) | Bus stops, bus routes, walking and driving networks, industrial land, zone outlines | ODbL |
+| TrackBest line study of Tangier (2024); 2018-2019 line 19 study | Line list, passengers per line, minutes between buses; the path of line 19 | Published studies, cited |
+| FIFA 2030 bid evaluation report (Nov 2024) | Stadium capacity, 75,600 seats (gross) | Cited |
+
+**HCP 2024 scaling.** GHS-POP gives a population pattern on a 100 m grid; HCP gives the counts. In each zone we keep the GHS-POP pattern, set cells on OpenStreetMap industrial land to zero, and scale the cells so that they add up exactly to HCP's 2024 population of that zone. The scaling matters: GHS-POP's own totals differ from HCP's by -51.9% in Gueznaia to +57.5% in Laaouama (`population_check.csv`). Every zone total in our tables equals HCP's figure, and the seven add up to 1,395,900.
+
+**The 2030 stop table.** OpenStreetMap holds 963 bus stops. Ticket 19 adds two planned changes: line 19, drawn from the 2018-2019 study (21.6 km against the study's 21.1 km, 55 stops), and the planned rapid-bus line, drawn as a 20.7 km corridor with 42 stations about every 500 m. The table has 1,060 stops. We use two stop definitions:
+
+- **all stops**: every stop on a line, 1,036 (939 from OpenStreetMap);
+- **without regional and industrial lines**: stops served only by regional or industrial lines left out, 772 (675 from OpenStreetMap).
+
+The 24 mapped stops attached to no line are not counted. The 2030 table is the cautious choice: it adds stops and so lowers the number of residents far from a stop. Statements about today use today's mapped stops only.
+
+**OpenStreetMap routes.** Of 99 mapped routes, 84 are one unbroken path, 10 were repaired by filling gaps with the shortest road path (longest gap 2.65 km), and 5 are marked incomplete and are never extended or rerouted (ticket 19).
+
+![The 2030 bus network](figures/bus_network_2030.png)
+
+*Figure 1. The 2030 network used for walking times: today's mapped lines, line 19 as drawn from the 2018-2019 study, and our approximation of the planned rapid-bus corridor. Source: `figures/bus_network_2030.png`, branch `bus-network-2030` (ticket 19, draft PR #33), script `scripts/03b_bus_network_2030.py`.*
+
+## 3. Method
+
+### 3.1 Population grid
+
+The grid has 100 m cells over the seven zones. Each cell carries HCP 2024 residents spread by the GHS-POP pattern, as described above. Zone totals are always taken from the cells, never from coarser units.
+
+![Population grid](figures/population.png)
+
+*Figure 2. Residents per km² on the 100 m grid, HCP 2024 totals spread by the GHS-POP 2020 pattern. Source: `figures/population.png` on `origin/main` (population grid, PR #24), script `scripts/03_population_grid.py`.*
+
+### 3.2 Walking time to a stop
+
+For every cell we compute the shortest walk along the OpenStreetMap walking network to the nearest stop of each definition, at 4.5 km/h (75 m a minute, set in `config/assumptions.yaml`). Ten minutes is therefore 750 m on the street network, the generous end of the usual 400 to 800 m catchment. "Beyond" is strict: more than 10 minutes. We report 5, 10 and 15 minutes.
+
+Two rules handle edge cases, and both only shorten walks. A cell further than 300 m from any street (706 residents, 0.05%) is timed on the straight line × 1.3 and counted apart. A cell that contains a stop takes the shorter of its network walk and the straight line to that stop × 1.3; this shortens 539 cells holding 68,303 residents, of whom 52 had been beyond 10 minutes.
+
+### 3.3 Hexagons
+
+For description and for routes we group cells into H3 hexagons at resolution 8 (about 0.7 km²): 500 hexagons over the zones, 367 of them with residents, whose populations add up to 1,395,900. Each holds the mean walking time of its residents, the number of lines with a stop within 500 m of its centre (today's stops), density, distance to the city centre and built-up growth 2015-2020. A hexagon is given the zone holding most of its residents; 89 hexagons straddle zones, so 76,787 residents (5.5%) sit in a hexagon labelled with a neighbouring zone; Souani is the most affected (34,568 of its 110,723 residents). Every access figure below is a count of residents; hexagon counts appear only to describe the rule, always next to the residents they hold.
+
+### 3.4 Deserts by a written rule
+
+The audit of the method (section 7) found that the first desert definition, by k-means clusters, mostly redrew the zones and fixed the number of deserts in advance. The definition was rewritten before it was run. The rule is fixed in `config/assumptions.yaml`:
+
+1. a hexagon is **far** when at least half of its residents are more than 10 minutes' walk from a stop (2030 table, all stops);
+2. far hexagons that share an edge form a group;
+3. a group is a **transport desert** when it holds at least 1,000 residents beyond 10 minutes.
+
+Zero groups is an allowed result. The rule is also run at 5 and 15 minutes, with 500 and 2,000 residents, with the other stop definition, and with Gueznaia never far.
+
+**k-means only describes.** We cluster the 351 hexagons with at least one resident on five standardised features (density, built-up growth, walking time, lines within 500 m, distance to the centre). The three zone rates are not inputs, because they hold one value per zone. The silhouette score picks k = 4 (0.367, against 0.272 to 0.344 for k = 3, 5 and 6). Agreement between clusters and zones (adjusted Rand index) is 0.047, against 0.487 when the zone rates are added, which confirms that the rates were drawing the zones. Over 200 bootstrap resamples the mean adjusted Rand index is 0.825 (0.54 at the 5th percentile); the fastest-growing type has 19 hexagons and 5,687 residents (0.4%), so we do not conclude that fast-growing districts are the deserts. The clusters name neighbourhood types; they do not name deserts.
+
+### 3.5 Routes
+
+The route method follows `docs/plan.md` §6 and the team leader's rulings of 8 December, written after the audit.
+
+**Two lives of a route.** On match day fans board at one of 7 pick-up points (Tanger-Ville station, Corniche, Place de la Ligue arabe, Place Faro, route de Rabat car park, Merkala, and the airport, our addition) and ride nonstop to the stadium, so a detour costs them riding time only. After the tournament the same path can run as an everyday line with stops.
+
+**Candidates** (ticket 10). For each pick-up point: the direct path (the baseline, what the city ran in 2025), and detours through 1 to 3 via-points, run on the way in only or both ways. Via-points are each desert group's centre and its most populated hexagons. Everyday lines, extensions of existing lines, reroutes and separate lines start and end only at allowed ends chosen by a written rule (existing terminals, mapped roundabouts large enough for a 12 m bus to turn, pick-up points, the stadium) on streets a bus can use. Paths come from shortest paths on the driving network, with street variants added. The generator does not rank or choose.
+
+**Scores.** Match day (ticket 11): fans at each point = capacity × shuttle share × the origin split, shared equally among the points of a group; extra minutes per fan against the fastest direct path under the same timing rule, so no extra minute is negative; extra buses and bus-km. Everyday (ticket 12): journey time door to destination (city centre, station, job zones), walk + half the wait + ride, at most one change, before and after, capped per trip; today's frequencies from the line study; uptake measured on today's lines as passengers ÷ residents within 10 minutes' walk of their stops, used as a low, middle and high value.
+
+**Criteria.** One objective, net person-minutes: uptake × horizon × residents' minutes saved per day − fans' minutes lost − today's passengers' minutes lost on reroutes. Limits: extra minutes per fan of 5, 10 or 15 (each reported); "justified by today's residents" (with zero growth, a detour's net minutes exceed those of the direct route at the same point); fleet after the match; everyday budget; terminal space; road suitability. Reported, never added into the score: jobs and services within reach, who gains, operating cost, duplication with existing lines, stability.
+
+**The programme** (ticket 13, corrected after the audit). The match-day pattern x[r] (exactly one per pick-up point) is separate from z[l], "everyday line l runs after the tournament", and the residents' saving is credited only through z. A direct route is never removed by a limit. Five levels are solved and shown side by side:
+
+1. **usual**: every shuttle direct, no everyday line; 0 by definition and always feasible. This is the baseline.
+2. **Run A**: shuttle detours and the everyday lines they become.
+3. **direct shuttles plus the same lines**: Run A's everyday lines without detouring the shuttles. Run A minus this row is what the detour itself adds; it cannot be positive.
+4. **Run B**: direct shuttles plus separate lines, extensions and reroutes, and Run A's lines run separately. It is called a ceiling only if the check "Run B ≥ level 3" passes.
+5. Run A's gain over the usual approach, split into what its lines save and what its detours cost fans.
+
+Each detour cap (5, 10, 15 minutes) and horizon (30, 365, 1,825 days) is solved at the low uptake, and stability is tested one assumption at a time. If every pick is direct, the script prints "no detour is worth its cost under these limits".
+
+## 4. Results: walking access
+
+All figures in this section are on the 2030 stop table unless the row says otherwise.
+
+| Case (beyond 10 minutes' walk) | All stops | Without regional and industrial lines |
+|---|---|---|
+| **Main case**: 2030 stop table, GHS-POP pattern, 4.5 km/h | **74,972 (5.4%)** | **98,050 (7.0%)** |
+| Today's mapped stops only (no line 19, no rapid bus) | 80,792 (5.8%) | 119,671 (8.6%) |
+| Six zones without Gueznaia (share of their residents) | 50,202 (3.8%) | 55,864 (4.3%) |
+| Second population pattern: each zone's total spread evenly over its inhabited, non-industrial cells | 199,367 (14.3%) | 244,055 (17.5%) |
+| Straight line × 1.45 instead of the street network | 72,743 (5.2%) | 95,848 (6.9%) |
+| Walking speed 4 km/h (auditor's count) | 105,040 (7.5%) | 127,915 (9.2%) |
+| Walking speed 5 km/h (auditor's count) | 56,949 (4.1%) | 80,020 (5.7%) |
+| Beyond 5 minutes | 458,949 (32.9%) | 478,419 (34.3%) |
+| Beyond 15 minutes | 21,481 (1.5%) | 43,692 (3.1%) |
+
+*Source: `access_sensitivity.csv` and `access_by_zone.csv` (ticket 06, script `scripts/04_walk_access.py`, branch `walk-access`, draft PR #34).*
+
+Within 10 minutes plus beyond 10 minutes equals HCP's population in every zone. The second population pattern is a deliberately pessimistic pattern, not a maximum: other even spreads give higher counts (214,548 if industrial cells are kept, auditor's count). It shows how much the answer rests on where GHS-POP places people inside each zone.
+
+**By zone** (beyond 10 minutes, 2030 stop table):
+
+| Zone | Residents (HCP 2024) | All stops | Without regional and industrial lines |
+|---|---|---|---|
+| Gueznaia | 88,673 | 24,770 (27.9%) | 42,186 (47.6%) |
+| Médina | 342,492 | 23,581 (6.9%) | 23,646 (6.9%) |
+| Bni Makada | 567,326 | 12,630 (2.2%) | 12,630 (2.2%) |
+| Mghogha | 252,177 | 9,573 (3.8%) | 9,768 (3.9%) |
+| Al Bahraoyine | 15,457 | 2,944 (19.0%) | 7,235 (46.8%) |
+| Laaouama | 19,052 | 1,268 (6.7%) | 2,378 (12.5%) |
+| Souani | 110,723 | 207 (0.2%) | 207 (0.2%) |
+| **Total** | **1,395,900** | **74,972 (5.4%)** | **98,050 (7.0%)** |
+
+*Source: `access_by_zone.csv` (ticket 06).*
+
+Read with care:
+
+- With all stops, Gueznaia and Médina hold about the same number of residents beyond 10 minutes (24,770 and 23,581), and Gueznaia has the highest share (27.9%). With the other stop definition Gueznaia holds the most (42,186), and Gueznaia and Al Bahraoyine have about the same share (47.6% and 46.8%).
+- The order changes with the method. By straight line × 1.45, Médina holds more than Gueznaia (22,477 against 18,758). Under the second population pattern Médina holds about twice as many as Gueznaia, and Al Bahraoyine has the highest share.
+- Gueznaia's share is high, but most residents far from a stop live elsewhere: 50,202 of the 74,972 are outside it.
+
+**The 2030 additions change walking access little.** Line 19 and the rapid-bus line lower the count from 80,792 to 74,972 (all stops). By straight line, 228,072 residents live within 500 m of a rapid-bus station, but only 3,782 of them are not already within 500 m of today's stops; together with line 19 the two bring 4,435 more residents within 500 m of a stop (0.3%). Both run along roads that already have stops. This counts where stops are, not how often or how fast buses run, so it does not measure what the rapid-bus line changes for passengers.
+
+![Walking access on the 2030 stop table](figures/walk_access.png)
+
+*Figure 3. Walking time from each 100 m cell to the nearest stop on the 2030 stop table (today's mapped stops + line 19 as drawn + planned rapid-bus stations). Left: all stops. Middle, labelled "urban": without stops served only by regional or industrial lines. Right: share of each zone's residents beyond 10 minutes. The right panel shows the main case only; the order of zones changes with the method (section 4). Source: `figures/walk_access.png`, branch `walk-access` (ticket 06, draft PR #34).*
+
+## 5. Results: transport deserts
+
+Under the written rule, 135 hexagons are far. Seven groups pass the 1,000-resident floor: 42 hexagons holding 36,046 residents, of whom 30,905 (85.7%) are beyond 10 minutes. These 30,905 are **41.2% of all residents beyond 10 minutes**. The other 44,067 residents beyond 10 minutes live in scattered cells or small groups outside any desert. Under the rule as fixed, a route aimed only at the desert groups passes near at most 41.2% of the residents far from a stop.
+
+| Group | Zone | Hexagons | Residents | Beyond 10 minutes |
+|---|---|---|---|---|
+| D1 | Gueznaia | 6 | 18,743 | 15,529 |
+| D2 | Bni Makada | 1 | 5,975 | 4,983 |
+| D4 | Mghogha | 7 | 3,617 | 3,059 |
+| D3 | Gueznaia | 16 | 3,397 | 3,393 |
+| D6 | Gueznaia | 7 | 1,691 | 1,319 |
+| D5 | Médina | 4 | 1,347 | 1,347 |
+| D7 | Médina | 1 | 1,276 | 1,276 |
+| **All 7** | | **42** | **36,046** | **30,905** |
+
+*Source: `desert_centres.parquet` and `cluster_diagnostics.csv` (ticket 08, script `scripts/06_deserts.py`, branch `deserts`, no PR yet). Zones as given in that table.*
+
+Three of the seven groups and 23,831 of the 36,046 residents are in Gueznaia. With Gueznaia's hexagons never counted as far, 4 groups remain, holding 12,215 residents, of whom 10,664 are beyond 10 minutes: 14.2% of all residents beyond 10 minutes, or 21.1% of those who live outside Gueznaia's hexagons. Médina has 23,581 residents beyond 10 minutes, but only 2,623 of them are in a desert group.
+
+**The rule's own judgement values** (number of groups, and the share of all residents beyond the threshold who live in a desert group):
+
+| Stops, threshold | ≥ 500 far residents | ≥ 1,000 (main) | ≥ 2,000 |
+|---|---|---|---|
+| All stops, 5 min | 12 groups, 39.8% | 11 groups, 39.7% | 9 groups, 39.0% |
+| All stops, 10 min | 11 groups, 45.5% | **7 groups, 41.2%** | 4 groups, 36.0% |
+| All stops, 15 min | 4 groups, 40.1% | 3 groups, 36.4% | 2 groups, 30.6% |
+| Without regional and industrial lines, 10 min | 10 groups, 58.4% | 8 groups, 56.5% | 5 groups, 52.2% |
+| Without regional and industrial lines, 15 min | 6 groups, 72.5% | 5 groups, 70.7% | 3 groups, 64.8% |
+
+*Source: `cluster_diagnostics.csv` (ticket 08).*
+
+With all stops and the 50% line, the share stays between 30.6% and 45.5% across the thresholds and floors we ran. It is not stable under the other choices. The 50% line was fixed before any result and is the one setting with no alternative in our tables: an auditor's re-run gives 58.7% at a 40% line (8 groups, 63,957 residents, 43,980 beyond 10 minutes) and 40.2% at a 60% line. Two hexagons in Médina with 45% of their residents beyond 10 minutes (10,333 such residents) fall just under the line. Without stops served only by regional or industrial lines the share is 52.2% to 58.4% at 10 minutes and 64.8% to 72.5% at 15 minutes, because Gueznaia (180 to 68 stops) and Laaouama (93 to 30) then lose most of their stops and Al Bahraoyine 20 of its 47.
+
+The desert groups are thinly populated outskirts (1,164 residents per km² on average), not dense districts. Half of the desert residents beyond 10 minutes (15,573 of 30,905) are between 10 and 15 minutes from a stop.
+
+**Neighbourhood types.** The four k-means types hold 1,054,053, 326,102, 10,052 and 5,687 residents. They describe the city; they are not used to draw deserts.
+
+![Desert groups and neighbourhood types](figures/deserts_map.png)
+
+*Figure 4. Desert groups D1 to D7 under the written rule (hatched), over the four k-means neighbourhood types (colours, a description only). Numbers 1 to 5 are the hexagons chosen for an imagery check. The figure's legend says 'checked'; the check has not been done yet (section 7). Lines and stops drawn are today's network; the rule uses the 2030 stops. Source: `figures/deserts_map.png`, branch `deserts-map` (ticket 09, script `scripts/06b_deserts_map.py`), still under review.*
+
+## 6. Routes
+
+The route settings of section 3.5 were fixed in `config/assumptions.yaml` (commit `db19d36`, branch `route-settings`) before any route was scored: every cap, range and judgement value, with its basis, and the value of each used for headline sentences.
+
+<!-- ROUTES-RESULTS -->
+
+The route method is specified and audited but was not run on Tangier before the deadline. What exists:
+
+- the route generator (ticket 10, `scripts/07_routes.py`, branch `build/t10-r2`): allowed ends, candidate lines of five types, their paths and stops;
+- the match-day score (ticket 11, `scripts/08_matchday_score.py`, branch `build/t11`): fans' minutes, buses and stadium load for each shuttle candidate;
+- the daily score (ticket 12, `scripts/09_daily_score.py`, branch `build/t12-r2`): residents' minutes saved and the uptake measured on today's lines;
+- the evaluation (ticket 13, `scripts/10_stress_test.py`, branch `build/t13-r2`): the integer programme with the five levels above.
+
+These are committed first versions. They are not yet integrated with each other, run on the real tables, or reviewed. We therefore give no route result, no chosen route and no net minutes. The diagnosis does not depend on them. Two of its results bear on the route question: the 2030 additions bring few new residents near a stop, and the desert groups hold under half of the residents far from a stop, so, under the rule as fixed, routes aimed at the desert groups would pass near under half of them.
+
+## 7. Limits and next steps
+
+**How the method was checked.** An audit of the method (draft PR #31, `docs/audit.md`) gave 40 findings: 3 blocking, 33 to fix before submission, 4 to state as a limit. Most findings concerned choices that leaned toward our hypothesis. Each ticket run on real data then had its own bias audit. The audits were done by AI agents; the same assistant helped write earlier parts of the repository, so they are not fully independent. The pull requests of tickets 03, 06, 07 and 19 are open and not yet reviewed by a teammate.
+
+**Blocking findings and where they stand.**
+
+1. *The programme was not fully specified for the direct route* (one variable for both the shuttle and its everyday line; criterion 6 could remove a direct route that saves nothing). Fixed in the rulings: x and z are separate, the usual approach is always feasible and scores 0, and no direct route is ever removed. Not yet run on Tangier.
+2. *The detour was credited with the everyday line's minutes, and Run B could not contain that line.* Fixed in the rulings: the row "direct shuttles plus the same lines" is added, and Run B includes Run A's lines run separately. Not yet run on Tangier.
+3. *The desert clusters mostly redrew the zones and fixed the number of deserts in advance.* Fixed: deserts follow the written rule of section 3.4, zero is allowed, and k-means is a description (agreement with zones 0.047).
+4. *Ticket 03's own audit: the stadium drop-off limit (180 buses an hour, no source found) was worked back from our own demand.* It covers the pre-match peak (169.9 buses an hour) but not the post-match peak that ticket 11 measures (339.8). Under the rulings drop-off is a check printed for the whole match-day plan, not a constraint on routes. Its value is still to be decided by a person.
+
+**Sensitivity of the headline.**
+
+- *The population pattern is not validated below zone level.* Predicting each of the four arrondissements from the total of the four, the GHS-POP pattern is off by 10% to 37% (median 19.8%), above the 15% pass mark set in the spec (`population_check.csv`). The three communes, where the grid is furthest from HCP (Gueznaia -51.9%), are not in that test. HCP fixes each zone's total; where residents sit inside a zone is the grid's guess, and every count of residents beyond 10 minutes depends on it.
+- *Walking speed.* Many residents sit near the limit: 26,886 between 9 and 10 minutes and 15,988 between 10 and 11 (auditor's count). At 4 km/h about 105,000 residents (7.5%) are beyond 10 minutes with all stops; at 5 km/h about 57,000 (4.1%). Half a km/h moves the headline by a quarter to 40%.
+- *Population pattern.* The second pattern gives 199,367 (14.3%), more than two and a half times the main case.
+- *Stop definition.* Leaving out regional and industrial lines gives 98,050 (7.0%). It drops lines by their name, not by how often buses run, and takes Gueznaia from 180 stops to 68.
+- *Industrial land.* The headline was not recomputed with the industrial-land rule switched off. Gueznaia, where that rule removes the most grid residents, holds 33% of the residents beyond 10 minutes with all stops and 43% with the other definition.
+
+**Limits of the walking times.**
+
+- Each 100 m cell is attached to its nearest street. Where that street does not lead directly to a nearby stop, the walk is overstated: about 6,300 of the 74,972 residents beyond 10 minutes have a stop less than 375 m away in a straight line. We cannot tell a real barrier from a path missing in OpenStreetMap.
+- In Gueznaia walks by street are 1.52 times the straight line, against 1.45 in the other zones. If its streets were as direct as elsewhere, residents beyond 10 minutes there would fall from 24,770 to 18,758. The close city totals by street and by straight line are not an independent check, because the 1.45 was measured on the same network.
+- The 24 stops mapped without a line are not counted; adding them lowers the count by about 0.5%.
+
+**Limits of the data** (the audit's four limits, and those of the tickets).
+
+- *The stop data is the old operator's network.* Stops and lines were mapped by volunteers, mostly in October 2024, and are tagged with the previous operator, Alsa. Since December 2025 a new operator runs the buses; 280 buses were bought for it, against 190 under Alsa, and no list of its lines is public. If stops were added, fewer residents are far from a stop than we count.
+- *The pick-up points come from the 2025 Africa Cup.* Six of the 7 are the 2025 shuttle points (the operator's portal shows four: station, Corniche, Place de la Ligue arabe, route de Rabat; Merkala comes from one press report and Place Faro from another); the airport is our addition. The Place de la Ligue arabe point is 533 m from the 2025 boarding point; which one is the anchor is not settled. Where World Cup fans will start is not known, and no other origin is tested.
+- *Stadium and matches.* We take the gross capacity, 75,600 seats, and assume every seat is filled, which overstates fans and what a detour costs them. FIFA has not published matches per stadium; we use 9, the most any stadium has in 2026, with 5 and 7 as other values (fans' minutes lost would be 44% or 22% lower). The post-match exit window is 90 minutes, the span of the 2025 timetable and the longest the window can be. The route settings use 90 minutes only; the 60-minute case has not been run. A longer window needs fewer buses at the peak, so this choice pushes toward fewer extra buses and makes detours look cheaper in buses than they may be. The two park-and-ride car parks had 600 spaces each in 2025; our scenarios send 2,300 to 20,400 shuttle fans through them per match, which above about 4,000 needs more parking than existed.
+- *Built-up growth.* GHSL's 2015 and 2020 epochs are modelled from imagery whose last image is from 2018, so building after 2018 is not seen. This matters most in Gueznaia and Laaouama. Built-up growth per hexagon is a ratio on a small base in 165 of 367 hexagons (under 1% built-up in 2015).
+- *The largest desert group rests on one hexagon.* D1 (18,743 residents) depends on a hexagon beside the Gueznaia industrial zone holding 12,621 residents, 35% of all desert residents. Its grid residents are multiplied by 3.72 to reach HCP's commune total after industrial land is removed. The desert rule was not re-run under the second population pattern.
+- *Small rules that lean the same way.* Stops on new lines would be placed where they reach most residents while bus speed is a fixed average, so extra stops cost no time. Waiting is half the time between buses on all lines, which overstates waits on infrequent lines.
+- *The 2030 additions are our drawings.* The rapid-bus corridor is 20.7 km against the published 22 km; 49% of it lies on the four streets the announcement names, the rest is our shortest-path link, and the stations are equal intervals. Line 19 is drawn with 55 stops against the study's 26, assumed to run in 2030 although the operator changed, and its western part probably duplicates the mapped line LI19. Line 19 passes 1,034 m from the airport terminal; the ticket's 500 m test was changed after the result was seen, to a recorded measurement that stops above 1,500 m. Its 445 m from the stadium is not independent of how we placed the drawing. The case "rapid bus not built" is given only as the today's-stops row. Lines LI5 and LI8 have a wrong last stop in OpenStreetMap; their lengths and terminals in our tables are wrong.
+- *Hexagon features.* "Lines within 500 m" is counted from the hexagon centre on today's stops, while walking time uses the 2030 stops. A value of 0 does not mean no bus nearby: 52% of the residents of such hexagons are within 10 minutes of a stop. A hexagon's walking time is a mean over its residents, not a count of residents far from a stop.
+
+**Things a person must confirm before these results are final.**
+
+- The 10 hexagons (3,193 residents, 0.2%) whose built-up growth is above +100%, explained by the script as small or doubled bases but not checked on imagery.
+- The satellite reading of the 5 largest desert hexagons (`docs/desert-check.md`); the reading table is still empty. A pass would show that the label is not an artefact in the clearest cases, not that every desert hexagon is housing.
+- The coordinates of the 12 anchor points on two sources each, the source for Place Faro, and the drop-off value of blocking finding 4.
+- The 33 findings marked "fix before submission".
+
+**Next steps.** Run tickets 10 to 13 on the real tables and report the five levels for each detour cap and horizon; add the industrial-land case to the sensitivity table and the 40% and 60% lines to the desert rule's; have a teammate review each pull request and read the imagery.
+
+## 8. Reproducibility
+
+Everything runs from the repository (github.com/imhotepagain/after-the-final-whistle) with Python 3.11 and `uv`:
+
+```bash
+uv sync
+uv run python scripts/run_all.py        # every script in order; ends with "All done."
+uv run python scripts/check_repo.py     # settings, HCP file, no stray data
+```
+
+- Every uncertain value is in `config/assumptions.yaml`, with its role, unit, basis and other values; every dataset is in `config/sources.yaml` with its link, licence and date pulled. Data files are not committed, except the HCP file; the scripts download what they need.
+- Each script checks its own merge tests and stops with a clear message if one fails. The walking-access script runs in about 11 seconds.
+- Scripts: `00_boundaries.py`, `01_hcp_tables.py`, `02_bus_network.py`, `03_population_grid.py`, `03b_bus_network_2030.py`, `04_walk_access.py`, `05_hexagons.py`, `06_deserts.py`, `06b_deserts_map.py`; the route scripts `07_routes.py` to `10_stress_test.py` are on their build branches.
+- The results in this report come from the branches `walk-access` (PR #34), `hexagons` (PR #35), `bus-network-2030` (PR #33), `anchors` (PR #32), `deserts`, `deserts-map` and `audit` (PR #31), run on the real data on 8 December 2026.

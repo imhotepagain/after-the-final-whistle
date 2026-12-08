@@ -166,6 +166,30 @@ walking_speed_kmh:
   unit: km/h on foot
   basis: Usual planning value for adults walking in a city. Varied through the threshold below.
 
+# ---- ticket 06 (#8): walking time to the nearest stop (scripts/04_walk_access.py)
+
+walk_detour_factor:
+  values: [1.3]
+  role: fixed
+  unit: walking distance divided by straight-line distance
+  basis: >
+    Usual planning factor for a street network (docs/plan.md §5: "straight-line distance
+    x 1.3"). Used only for a cell that cannot reach the walking network (walk_snap_max_m
+    below); every other cell is measured on the network. Fixed, not varied: it concerns
+    well under 1% of residents. A larger factor would lengthen their time, so 1.3 is not
+    chosen to enlarge the deserts.
+
+walk_snap_max_m:
+  values: [300]
+  role: fixed
+  unit: metres; a cell centre further than this from any street or path cannot reach the walking network
+  basis: >
+    The same 300 m that tickets 03 and 08 use for "close to a street". Our choice. A cell
+    beyond it is timed on the straight line x walk_detour_factor instead, and its residents
+    are counted apart as residents_unreachable. On the real grid it concerns 0.05% of
+    residents (706 of 1,395,900); at 200 m it would be 0.1%, so the choice concerns very
+    few residents.
+
 walk_threshold_minutes:
   values: [5, 7, 10]
   role: order

@@ -65,7 +65,14 @@ CORRIDOR_KM = (20, 24)  # merge test: published length 22 km
 ANCHOR_M = 300  # merge test: each corridor end within 300 m of its anchor
 LINE_19_KM = 21.1  # study, table 6 (page 21)
 LINE_19_TOLERANCE = 0.15  # merge test: within 15% of 21.1 km
-LINE_19_NEAR_M = 500  # merge test: passes within 500 m of the stadium and of the airport
+LINE_19_NEAR_M = 500  # merge test: passes within 500 m of the stadium
+# Change to the ticket's test (team leader's ruling, 8 Dec 2026): the ticket also asked for
+# 500 m from the airport, a figure guessed before the study's map was read. The study's map
+# (figure 101, page 73) draws line 19 along the road at the airport's south-east corner, about
+# 1 to 1.3 km from the terminal, and the waypoints follow it (measured: 1,034 m). The airport
+# distance is now a recorded measurement: printed, and the script stops only above 1,500 m,
+# the upper end of what the study's map shows.
+LINE_19_AIRPORT_MAX_M = 1500
 CATCHMENT_M = 500  # merge test: residents within 500 m of a rapid-bus station, straight line
 
 # Step 3: the four streets the corridor follows (docs/bus-data-check.md, section 4), in order
@@ -612,8 +619,16 @@ if abs(line_19.length / 1000 - LINE_19_KM) > LINE_19_TOLERANCE * LINE_19_KM:
     )
 if line_19_to_stadium_m > LINE_19_NEAR_M:
     problems.append(f"line 19 passes {line_19_to_stadium_m:.0f} m from the stadium")
-if line_19_to_airport_m > LINE_19_NEAR_M:
-    problems.append(f"line 19 passes {line_19_to_airport_m:.0f} m from the airport anchor")
+# Airport: a recorded measurement, not the ticket's 500 m (see LINE_19_AIRPORT_MAX_M above).
+print(
+    f"Line 19 to the airport anchor (recorded measurement): {line_19_to_airport_m:.0f} m; "
+    f"the study's map shows about 1,000 to 1,300 m; stop above {LINE_19_AIRPORT_MAX_M} m"
+)
+if line_19_to_airport_m > LINE_19_AIRPORT_MAX_M:
+    problems.append(
+        f"line 19 passes {line_19_to_airport_m:.0f} m from the airport anchor, more than "
+        f"{LINE_19_AIRPORT_MAX_M} m (the upper end of what the study's map shows)"
+    )
 outside = added[~added.within(area)]
 if len(outside):
     problems.append(f"{len(outside)} added stops lie outside the study area + 1 km")
@@ -642,13 +657,27 @@ lines[lines.repair != "incomplete"].plot(
 lines[lines.repair == "incomplete"].plot(
     ax=ax, color="grey", linewidth=0.8, linestyle="--", label="incomplete in OpenStreetMap"
 )
+corridor.plot(
+    ax=ax, color="tab:red", linewidth=4, alpha=0.6, zorder=3,
+    label="planned rapid-bus line (approx.)",
+)  # fmt: skip
+added[added.source == "rapid_bus_planned"].plot(ax=ax, color="tab:red", markersize=8, zorder=3)
+# Line 19 is drawn above the corridor so it stays visible where both share a road.
 gpd.GeoSeries([line_19], crs=METRIC).to_crs(STORAGE).plot(
-    ax=ax, color="tab:purple", linewidth=2, label="line 19, drawn from the 2019 study"
+    ax=ax, color="tab:purple", linewidth=1.6, zorder=4, label="line 19, drawn from the 2019 study"
 )
-corridor.plot(ax=ax, color="tab:red", linewidth=2.5, label="planned rapid-bus line (approx.)")
-added[added.source == "rapid_bus_planned"].plot(ax=ax, color="tab:red", markersize=8)
-added[added.source == "line_19_drawn"].plot(ax=ax, color="tab:purple", markersize=6)
-terminals.plot(ax=ax, color="black", markersize=terminals.line_ends * 2, label="terminals")
+added[added.source == "line_19_drawn"].plot(ax=ax, color="tab:purple", markersize=6, zorder=4)
+terminals.plot(
+    ax=ax, color="black", markersize=terminals.line_ends * 2, zorder=5, label="terminals"
+)
+for anchor, marker, label in [
+    (stadium, "*", stadium["name"]),
+    (airport, "^", f"{airport['name']} (terminal)"),
+]:
+    ax.scatter(
+        anchor["lon"], anchor["lat"], marker=marker, s=160, color="gold",
+        edgecolor="black", linewidth=0.8, zorder=6, label=label,
+    )  # fmt: skip
 west, south, east, north = area.bounds
 ax.set_xlim(west, east)
 ax.set_ylim(south, north)

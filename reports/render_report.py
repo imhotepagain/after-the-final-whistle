@@ -28,13 +28,13 @@ CHROME = os.environ.get(
 )
 MAX_WIDTH_PX = 1600
 # Wide figures get more height on the page; the others stay compact.
-MAX_HEIGHT = {"deserts_map.png": "104mm", "walk_access.png": "90mm"}
+MAX_HEIGHT = {"deserts_map.png": "104mm", "walk_access.png": "82mm"}
 
 CSS = """
 @page { size: A4; margin: 16mm 17mm 16mm 17mm; }
 :root { --ink:#1a1a1a; --muted:#555; --rule:#ccc; --head:#f2f2f2; }
-body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 9.6pt;
-       line-height: 1.38; color: var(--ink); background: #fff; max-width: 180mm; margin: 0 auto; }
+body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 9.3pt;
+       line-height: 1.34; color: var(--ink); background: #fff; max-width: 180mm; margin: 0 auto; }
 h1 { font-size: 19pt; margin: 0 0 4pt; }
 h2 { font-size: 13pt; margin: 14pt 0 5pt; border-bottom: 1px solid var(--rule);
      padding-bottom: 2pt; page-break-after: avoid; }
@@ -64,7 +64,7 @@ def embed(match: re.Match) -> str:
     buffer = io.BytesIO()
     image.save(buffer, format="JPEG", quality=80, optimize=True)
     data = base64.b64encode(buffer.getvalue()).decode()
-    max_height = MAX_HEIGHT.get(path.name, "72mm")
+    max_height = MAX_HEIGHT.get(path.name, "64mm")
     return f'style="max-height:{max_height}" src="data:image/jpeg;base64,{data}"'
 
 

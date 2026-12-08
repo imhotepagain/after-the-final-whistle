@@ -143,6 +143,18 @@ line_19_map:
     the map by hand (LINE_19_WAYPOINTS in scripts/03b_bus_network_2030.py). The study gives 26
     stops about 800 m apart; the drawn line has stops about every 400 m, as ticket 19 asks.
 
+# ---- ticket 07 (#9)
+osm_city_centre:
+  name: OpenStreetMap node 1863747052, the point OSM gives for the city of Tangier
+  url: https://www.openstreetmap.org/node/1863747052
+  licence: ODbL (attribute OpenStreetMap contributors)
+  pulled: 2026-12-08
+  notes: >
+    Tagged place=city and admin_centre of the Tanger commune (relation 2758781). Read once
+    from the OSM API and typed into config/tangier.yaml as city_centre. It is the point that
+    km_to_centre in data/processed/hexagons.parquet is measured to. It is OSM's point, not one
+    chosen by the team.
+
 ghs_pop:
   name: GHSL population grid, 100 m, epoch 2020 (GHS-POP R2023A)
   url: https://human-settlement.emergency.copernicus.eu/download.php
@@ -158,8 +170,12 @@ ghs_built_s:
   name: GHSL built-up surface, 100 m, epochs 2015 and 2020 (GHS-BUILT-S R2023A)
   url: https://human-settlement.emergency.copernicus.eu/download.php
   licence: CC BY 4.0 (European Commission JRC)
-  pulled: null
-  notes: Growth per hexagon. The 2025 and 2030 epochs are projections; don't use them.
+  pulled: 2026-12-08
+  notes: >
+    Growth per hexagon. The 2025 and 2030 epochs are projections; don't use them.
+    Tile R5_C18 (Mollweide, ESRI:54009) of epochs 2015 and 2020, downloaded by
+    scripts/05_hexagons.py from the JRC open-data server (GHS_BUILT_S_GLOBE_R2023A, about
+    12 MB each) into data/raw/ghsl/. Built-up surface in m² per 100 m cell.
 
 bus_line_list:
   name: "TrackBest-3S, deliverable L4.1: Diagnostic initial du cas d'étude de Tanger (UPM, June 2024)"

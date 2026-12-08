@@ -1,0 +1,45 @@
+line,kind,length_km,passengers_per_month,passengers_period,page,status,headway_minutes,service_start,service_end,headway_page,headway_status
+1,urban,"10,90",un peu plus de 86 700,"moyenne mensuelle (en moyenne ... par mois), series 2018-2019",21 (Tableau 6); passengers p32,agreed; fleet cell empty (no fleet figure in either reading),20,6h45,20h50,32,agreed
+1B,urban,"10,10",un peu plus de 40 000,par mois (monthly),21 (Tableau 6); passengers p34,agreed; fleet cell empty (no fleet figure in either reading),40,6h40,21h15,34,agreed
+2,urban,"13,10",près de 400 000,passagers mensuels,21 (Tableau 6); passengers p36,agreed; fleet cell empty (no fleet figure in either reading),13,6h15,22h30,36,agreed
+2A,urban,"13,90",un peu plus de 40 000,par mois,21 (Tableau 6); passengers p38,agreed; fleet cell empty (no fleet figure in either reading),65,6h20,21h05,38,agreed
+3,urban,"5,60",81 870,en moyenne par mois,21 (Tableau 6); passengers p41,agreed; fleet cell empty (no fleet figure in either reading),15,6h45,21h40,40,agreed
+4,urban,"7,10",42 565,en moyenne par mois,21 (Tableau 6); passengers p43,agreed; fleet cell empty (no fleet figure in either reading),35,6h40,21h15,43,agreed
+4B,urban,"6,20",,,"21 (Tableau 6); p21 says data not available, line excluded from analysis",no source found for passengers (both readers); passengers and passengers_period cells empty; fleet cell empty,65,6h35,21h05,45,agreed
+5,urban,"11,80",39 390,en moyenne par mois,21 (Tableau 6); passengers p46,agreed; fleet cell empty (no fleet figure in either reading),45,7h15,21h00,46,agreed
+6,urban,"11,90",un peu plus de 80 000,par mois,21 (Tableau 6); passengers p48,agreed; fleet cell empty (no fleet figure in either reading),25,6h30,21h40,48,agreed
+7,urban,"10,40",106 000,en moyenne par mois,21 (Tableau 6); passengers p50,agreed; fleet cell empty (no fleet figure in either reading),27,6h40,21h30,50,agreed
+8,urban,"7,60",73 500,en moyenne par mois,21 (Tableau 6); passengers p52,agreed; fleet cell empty (no fleet figure in either reading),17,6h30,21h50,52,agreed
+9A,urban,"15,80",près de 300 000,par mois,21 (Tableau 6); passengers p54,agreed; fleet cell empty (no fleet figure in either reading),15,6h30,22h10,54,agreed
+10,urban,"9,20",280 650,en moyenne par mois,21 (Tableau 6); passengers p56,agreed; fleet cell empty (no fleet figure in either reading),10,5h00,21h15,56,agreed
+11,urban,"15,30",191 700,en moyenne par mois,21 (Tableau 6); passengers p58,agreed; fleet cell empty (no fleet figure in either reading),20,6h32,21h45,58,agreed
+12,urban,"12,70",173 700,en moyenne par mois,21 (Tableau 6); passengers p60,agreed; fleet cell empty (no fleet figure in either reading),20,6h30,21h55,60,agreed
+13,urban,"9,90",10 300,en moyenne par mois,21 (Tableau 6); passengers p63,agreed; fleet cell empty (no fleet figure in either reading),75,6h30,20h00,62,agreed
+14,urban,"9,60",près de 112 000,par mois,21 (Tableau 6); passengers p66,agreed; fleet cell empty (no fleet figure in either reading),20,6h50,21h35,65,agreed
+16,urban,"11,70",45 400,en moyenne par mois,21 (Tableau 6); passengers p67,agreed; fleet cell empty (no fleet figure in either reading),60,6h15,21h20,67,agreed
+17,urban,"7,20",51 700,en moyenne par mois,21 (Tableau 6); passengers p69,agreed; fleet cell empty (no fleet figure in either reading),35,7h00,21h35,69,agreed
+18,urban,"7,10",88 200,en moyenne par mois,21 (Tableau 6); passengers p71,agreed; fleet cell empty (no fleet figure in either reading),20,6h30,21h40,71,agreed
+19,urban,"21,10",18 900,en moyenne par mois,21 (Tableau 6); passengers p73,agreed; fleet cell empty (no fleet figure in either reading),95,7h00,20h10,73,agreed
+20,urban,"19,10",près de 775 000,par mois,21 (Tableau 6); passengers p75,agreed; fleet cell empty (no fleet figure in either reading),8,5h15,22h20,75,agreed
+21,urban,"10,60",un peu plus de 44 000,not stated explicitly in sentence (no 'par mois'); context is monthly series,21 (Tableau 6); passengers p78,agreed; fleet cell empty (no fleet figure in either reading),40,7h00,21h10,77,agreed
+23,urban,"12,10",près de 12 000,en moyenne par mois,21 (Tableau 6); passengers p80,agreed; fleet cell empty (no fleet figure in either reading),20,6h45,20h50,79,agreed
+26,urban,"15,80",24 550,par mois,21 (Tableau 6); passengers p82,agreed; fleet cell empty (no fleet figure in either reading),40,6h25,22h30,82,agreed
+27,urban,"9,50",,,"21 (Tableau 6); p21 says in service since Aug 2018, not analysed",no source found for passengers (both readers); passengers and passengers_period cells empty; fleet cell empty,40,6h25,21h30,84,agreed
+30,urban,"18,10",,,"21 (Tableau 6); p21 says in service since Dec 2019, not analysed",no source found for passengers (both readers); passengers and passengers_period cells empty; fleet cell empty,40,6h25,22h30,85,agreed
+I1,regional,"15,80",14 845,par mois,25 (Tableau 7); passengers p86,agreed; fleet cell empty (no fleet figure in either reading),130,6h45,20h00,86,agreed
+I2,regional,"45,10",90 500,par mois,25 (Tableau 7); passengers p88,agreed; fleet cell empty (no fleet figure in either reading),35,6h00,21h00,88,agreed
+I3,regional,"44,00",54 800,par mois,25 (Tableau 7); passengers p90,agreed; fleet cell empty (no fleet figure in either reading),40,6h00,21h45,90,agreed
+I4,regional,"39,10",13 000,en moyenne par mois,25 (Tableau 7); passengers p93,agreed; fleet cell empty (no fleet figure in either reading),165,8h00,20h30,92,agreed
+I5,regional,"14,20",39 150,en moyenne par mois,25 (Tableau 7); passengers p96,agreed; fleet cell empty (no fleet figure in either reading),65,6h30,21h00,95,agreed
+I6,regional,"15,30",14 120,en moyenne par mois,25 (Tableau 7); passengers p98,agreed; fleet cell empty (no fleet figure in either reading),105,7h10,19h45,98,agreed
+I7,regional,"11,00",5 260,en moyenne par mois,25 (Tableau 7); passengers p100,agreed; fleet cell empty (no fleet figure in either reading),105,8h00,20h00,100,agreed
+I8,regional,"30,00",9 970,en moyenne par mois,25 (Tableau 7); passengers p102,agreed; fleet cell empty (no fleet figure in either reading),140,6h45,19h10,102,agreed
+I9,regional,"24,30",172 700,en moyenne par mois,25 (Tableau 7); passengers p104,agreed; fleet cell empty (no fleet figure in either reading),28,5h00,20h48,104,agreed
+I10,regional,"25,20",14 350,en moyenne par mois,25 (Tableau 7); passengers p106,agreed; fleet cell empty (no fleet figure in either reading),150,7h00,20h10,106,agreed
+I11,regional,"43,10",28 800,en moyenne par mois,25 (Tableau 7); passengers p108,agreed; fleet cell empty (no fleet figure in either reading),110,6h30,20h10,108,agreed
+I12,regional,"35,00",13 750,en moyenne par mois,25 (Tableau 7); passengers p110,agreed; fleet cell empty (no fleet figure in either reading),145,6h15,20h30,110,agreed
+I13,regional,"23,00",un peu plus de 10 800,par mois,25 (Tableau 7); passengers p112,agreed; fleet cell empty (no fleet figure in either reading),135,6h15,19h55,112,agreed
+I14,regional,"17,80",24 500,en moyenne par mois,25 (Tableau 7); passengers p114,agreed; fleet cell empty (no fleet figure in either reading),125,6h15,21h00,114,agreed
+I15,regional,"23,80",13 750,en moyenne par mois,25 (Tableau 7); passengers p116,agreed; fleet cell empty (no fleet figure in either reading),125,6h30,18h20,116,agreed
+I16,regional,"27,60",17 300,en moyenne par mois,25 (Tableau 7); passengers p118,agreed; fleet cell empty (no fleet figure in either reading),125,6h15,20h50,118,agreed
+I17,regional,"47,30",12 880,en moyenne par mois,25 (Tableau 7); passengers p120,agreed; fleet cell empty (no fleet figure in either reading),200,6h00,20h50,120,agreed

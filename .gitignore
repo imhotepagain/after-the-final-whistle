@@ -1,5 +1,6 @@
 # Data: never committed (each script downloads or rebuilds its own)
 data/raw/*
+!data/raw/trackbest_lines.csv
 data/processed/*
 !data/*/.gitkeep
 # Exception: HCP figures read by hand from the platform and from HCP's 2014 PDF (small, can't be re-downloaded by a script)

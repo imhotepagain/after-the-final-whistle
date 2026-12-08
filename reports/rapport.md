@@ -166,7 +166,7 @@ Selon la règle écrite, 135 hexagones sont éloignés. Sept groupes franchissen
 | D7 | Médina | 1 | 1 276 | 1 276 |
 | **Les 7** | | **42** | **36 046** | **30 905** |
 
-*Source : `desert_centres.parquet` et `cluster_diagnostics.csv` (ticket 08, script `scripts/06_deserts.py`, branche `deserts`, pas encore de PR). Zones telles que données dans cette table.*
+*Source : `desert_centres.parquet` et `cluster_diagnostics.csv` (ticket 08, script `scripts/06_deserts.py`, branche `deserts`, PR brouillon #36). Zones telles que données dans cette table.*
 
 Trois des sept groupes et 23 831 des 36 046 habitants sont à Gueznaia. Si les hexagones de Gueznaia ne sont jamais comptés comme éloignés, il reste 4 groupes, comptant 12 215 habitants, dont 10 664 au-delà de 10 minutes de marche : 14,2 % de tous les habitants au-delà de 10 minutes de marche, ou 21,1 % de ceux qui vivent hors des hexagones de Gueznaia. Médina compte 23 581 habitants au-delà de 10 minutes de marche, mais seuls 2 623 d’entre eux sont dans un groupe de désert.
 
@@ -190,7 +190,7 @@ Les groupes de désert sont des périphéries peu peuplées (1 164 habitants p
 
 ![Groupes de désert et types de quartiers](figures/deserts_map.png)
 
-*Figure 4. Groupes de désert D1 à D7 selon la règle écrite (hachurés), sur les quatre types de quartiers k-means (couleurs, une description seulement). Les numéros 1 à 5 sont les hexagones choisis pour une vérification sur imagerie. La légende de la figure dit « checked » ; la vérification n’a pas encore été faite (section 7). Les lignes et arrêts dessinés sont le réseau actuel ; la règle utilise les arrêts 2030. Source : `figures/deserts_map.png`, branche `deserts-map` (ticket 09, script `scripts/06b_deserts_map.py`), encore en relecture (légendes en anglais).*
+*Figure 4. Groupes de désert D1 à D7 selon la règle écrite (hachurés), sur les quatre types de quartiers k-means (couleurs, une description seulement). Les numéros 1 à 5 sont les hexagones choisis pour une vérification sur imagerie. La légende de la figure dit « checked » ; la vérification n’a pas encore été faite (section 7). Les lignes et arrêts dessinés sont le réseau actuel ; la règle utilise les arrêts 2030. Source : `figures/deserts_map.png`, branche `deserts-map` (ticket 09, script `scripts/06b_deserts_map.py`, PR brouillon #37), encore en relecture (légendes en anglais).*
 
 ## 6. Itinéraires
 
@@ -254,7 +254,7 @@ Ce sont des premières versions versionnées. Elles ne sont pas encore intégré
 
 ## 8. Reproductibilité
 
-Tout s’exécute depuis le dépôt (github.com/imhotepagain/after-the-final-whistle) avec Python 3.11 et `uv` :
+Avec Python 3.11 et `uv`. Sur `main`, `run_all.py` couvre les scripts 00 à 03 ; les scripts des sections 4 et 5 sont dans les PR brouillons #32 à #37 (branches ci-dessous) :
 
 ```bash
 uv sync
@@ -265,4 +265,4 @@ uv run python scripts/check_repo.py     # paramètres, fichier HCP, aucune donn�
 - Chaque valeur incertaine est dans `config/assumptions.yaml`, avec son rôle, son unité, sa justification et ses autres valeurs ; chaque jeu de données est dans `config/sources.yaml` avec son lien, sa licence et sa date d’extraction. Les fichiers de données ne sont pas versionnés, sauf le fichier HCP ; les scripts téléchargent ce dont ils ont besoin.
 - Chaque script vérifie ses propres tests de fusion et s’arrête avec un message clair si l’un d’eux échoue. Le script d’accès à pied s’exécute en environ 11 secondes.
 - Scripts : `00_boundaries.py`, `01_hcp_tables.py`, `02_bus_network.py`, `03_population_grid.py`, `03b_bus_network_2030.py`, `04_walk_access.py`, `05_hexagons.py`, `06_deserts.py`, `06b_deserts_map.py` ; les scripts d’itinéraires `07_routes.py` à `10_stress_test.py` sont sur leurs branches de construction.
-- Les résultats de ce rapport viennent des branches `walk-access` (PR #34), `hexagons` (PR #35), `bus-network-2030` (PR #33), `anchors` (PR #32), `deserts`, `deserts-map` et `audit` (PR #31), exécutées sur les données réelles le 8 décembre 2026.
+- Les résultats de ce rapport viennent des branches `walk-access` (PR #34), `hexagons` (PR #35), `bus-network-2030` (PR #33), `anchors` (PR #32), `deserts` (PR #36), `deserts-map` (PR #37) et `audit` (PR #31), exécutées sur les données réelles le 8 décembre 2026.

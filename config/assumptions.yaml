@@ -232,24 +232,69 @@ growth_pace:
 
 # ---- ticket 08 (#10): clustering and deserts (scripts/06_deserts.py). Written before the
 # first run of the clustering; none of these values was chosen after seeing a result.
+# Reworked on 8 Dec 2026 after the audit (docs/audit.md, finding 3): a desert is now defined
+# by the written rule below, not by a k-means cluster. The three desert_* values were fixed
+# by the team leader before the rule was run; they are never changed after seeing a result.
+
+desert_walk_minutes:
+  values: [10]
+  role: fixed
+  unit: minutes on foot to the nearest stop on a line (population_cells.walk_min, 2030 stops);
+    a resident is 'far from a formal bus stop' when strictly above this
+  basis: >
+    Our choice, fixed before looking at any result: the 10-minute threshold of the diagnosis
+    headline (docs/plan.md, layer 1). It measures formal bus access only (distance to a mapped
+    stop), not how often buses come. The script reports the desert groups for 5 and 15
+    minutes too, in data/processed/cluster_diagnostics.csv.
+  alternatives: [5, 15]
+
+desert_min_share_far:
+  values: [0.5]
+  role: fixed
+  unit: share of a hexagon's residents (2024) beyond desert_walk_minutes for the hexagon to
+    count as 'far'
+  basis: >
+    Our choice, fixed before looking at any result: a hexagon is far when at least half of
+    its residents are far from a formal bus stop, so the majority of the people it stands for
+    are. The denominator holds every resident of the hexagon, including the few in cells that
+    cannot reach the walking network, who are never counted as far.
+
+desert_min_far_residents:
+  values: [1000]
+  role: fixed
+  unit: residents (2024) beyond desert_walk_minutes that a group of far hexagons, joined by a
+    shared H3 edge, must hold to be kept as a desert group
+  basis: >
+    Our choice, fixed before looking at any result: enough people for an everyday bus detour
+    to be worth discussing, so that isolated farms or hamlets are not each called a desert.
+    The script reports the groups for 500 and 2000 too, in cluster_diagnostics.csv.
+  alternatives: [500, 2000]
+
+cluster_min_population:
+  values: [1]
+  role: fixed
+  unit: residents (2024); a hexagon is clustered by k-means when its population is at least
+    this
+  basis: >
+    Orchestrator ruling of 8 Dec 2026: hexagons holding under one resident have features
+    (density, walking time) that rest on a fraction of a person, so they are left out and
+    counted in the printout. Description only; it does not change the desert groups.
 
 cluster_features:
   values:
-    - [density_per_km2, built_growth_2015_2020, walk_min, lines_within_500m, illiteracy_rate,
-       unemployment_rate, pct_slum_housing, km_to_centre]
+    - [density_per_km2, built_growth_2015_2020, walk_min, lines_within_500m, km_to_centre]
   role: fixed
   unit: columns of data/processed/hexagons.parquet that go into k-means
   basis: >
-    The eight feature columns of ticket 07, as decided for ticket 08 on 8 Dec 2026;
-    population is not a feature. Only hexagons with population > 0 are clustered. Known
-    weakness (docs/audit.md, finding 3): illiteracy_rate, unemployment_rate and
-    pct_slum_housing hold one value per zone, so they can make the clusters redraw the zones,
-    and walk_min and lines_within_500m make a cluster with long walks likely by construction.
-    So the script also measures, and saves in data/processed/cluster_diagnostics.csv, the
-    agreement with the zones and the same clustering without the three zone rates.
+    Orchestrator ruling of 8 Dec 2026, after the audit (docs/audit.md, finding 3). k-means is
+    a description of neighbourhood types only; it no longer names the deserts. The three zone
+    rates (illiteracy_rate, unemployment_rate, pct_slum_housing) hold one value per zone and
+    made the clusters redraw the zones, so they are not inputs; cluster_profiles.csv shows
+    them per cluster afterwards. Population is not a feature.
   alternatives:
-    - "[density_per_km2, built_growth_2015_2020, walk_min, lines_within_500m, km_to_centre]:
-      the three zone rates left out; computed for comparison only, never used downstream"
+    - "[density_per_km2, built_growth_2015_2020, walk_min, lines_within_500m, illiteracy_rate,
+      unemployment_rate, pct_slum_housing, km_to_centre]: the eight features of the first
+      version; its agreement with the zones is computed for comparison only"
 
 cluster_scaling:
   values: [zscore]

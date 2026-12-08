@@ -230,6 +230,93 @@ growth_pace:
     a zone, wherever they live, including Souani, which lost residents. We do not choose
     which areas grow. Residents of 2030 = residents of 2024 x (1 + pace x yearly rate) ^ 6.
 
+# ---- ticket 08 (#10): clustering and deserts (scripts/06_deserts.py). Written before the
+# first run of the clustering; none of these values was chosen after seeing a result.
+
+cluster_features:
+  values:
+    - [density_per_km2, built_growth_2015_2020, walk_min, lines_within_500m, illiteracy_rate,
+       unemployment_rate, pct_slum_housing, km_to_centre]
+  role: fixed
+  unit: columns of data/processed/hexagons.parquet that go into k-means
+  basis: >
+    The eight feature columns of ticket 07, as decided for ticket 08 on 8 Dec 2026;
+    population is not a feature. Only hexagons with population > 0 are clustered. Known
+    weakness (docs/audit.md, finding 3): illiteracy_rate, unemployment_rate and
+    pct_slum_housing hold one value per zone, so they can make the clusters redraw the zones,
+    and walk_min and lines_within_500m make a cluster with long walks likely by construction.
+    So the script also measures, and saves in data/processed/cluster_diagnostics.csv, the
+    agreement with the zones and the same clustering without the three zone rates.
+  alternatives:
+    - "[density_per_km2, built_growth_2015_2020, walk_min, lines_within_500m, km_to_centre]:
+      the three zone rates left out; computed for comparison only, never used downstream"
+
+cluster_scaling:
+  values: [zscore]
+  role: fixed
+  unit: how each feature is put on a common scale before k-means
+  basis: >
+    Ticket 08 step 1 says "standardise": each feature minus its mean, divided by its standard
+    deviation, over the hexagons clustered, with no weighting by residents. Skewed features
+    (density) keep their outliers; a log or rank scale was not tried tonight.
+  alternatives: [robust (median and interquartile range), log of density then zscore]
+
+cluster_counts_tried:
+  values:
+    - [3, 4, 5, 6]
+  role: fixed
+  unit: numbers of groups tried in k-means; the one with the highest silhouette score is kept
+  basis: >
+    Ticket 08 step 1. A tie in silhouette score goes to the smaller number of groups, a rule
+    written in the script before any run.
+
+kmeans_n_init:
+  values: [10]
+  role: fixed
+  unit: k-means restarts from different starting centres; the fit with the lowest
+    within-group spread is kept
+  basis: >
+    scikit-learn's long-standing default. Not tuned. More restarts would make each fit, and
+    so the stability score, more repeatable without saying anything more about the data.
+  alternatives: [50]
+
+cluster_random_seed:
+  values: [2030]
+  role: fixed
+  unit: seed of the random number generator for k-means and the resamples
+  basis: >
+    Fixed so every run on every system gives the same result (ticket 08 merge test).
+    Picked before the first run; the stability score over 200 resamples says how much the
+    clusters depend on chance.
+
+cluster_resamples:
+  values: [200]
+  role: fixed
+  unit: random resamples of the hexagons used to measure stability
+  basis: Ticket 08 step 2.
+
+cluster_resample_method:
+  values: [bootstrap]
+  role: fixed
+  unit: how a resample is drawn
+  basis: >
+    Bootstrap: as many hexagons as clustered, drawn with replacement; k-means is refitted at
+    the chosen number of groups and compared, by adjusted Rand index, with the full
+    clustering on the hexagons drawn. Stability = mean over the resamples. The plan says
+    "bootstrap stability" (docs/plan.md section 3). A bootstrap keeps about 63% of different
+    hexagons, so it gives a lower score than an 80% subsample: the cautious side for a test
+    that asks for at least 0.7.
+  alternatives: [subsample of 80% of the hexagons without replacement]
+
+via_hexagons_written_per_desert:
+  values: [5]
+  role: fixed
+  unit: most populated hexagons written to via_points.parquet per desert group (all of them
+    if the group has fewer)
+  basis: >
+    Ticket 08 step 5 and its update of 8 Dec 2026. Ticket 10 uses the first 3 for its base
+    set and all 5 for the wider set; that choice is ticket 10's entry, not this one.
+
 pct_without_car:
   values: [50, 65, 80]
   role: scale

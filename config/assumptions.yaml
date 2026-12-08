@@ -613,3 +613,40 @@ headline_case:
     measured value and matches at their main value. The detour cap and the horizon are not in
     this list: results are given for each of their values. If this case returns "no detour",
     that is the headline.
+
+# ---- ticket 10 (#12), values the ticket states or leaves open, added by the route generator
+
+end_snap_m:
+  values: [200]
+  role: fixed
+  unit: metres, the largest distance between a line end and the street node a bus uses for it
+  basis: >
+    Ticket 10's merge test: a route's two ends lie within 200 m of its A and B. A terminal,
+    roundabout or anchor farther than this from a street in bus_road_types is not an allowed end.
+
+stop_candidate_spacing_m:
+  values: [100]
+  role: fixed
+  unit: metres between the possible stops laid along a line before the stops are chosen
+  basis: Ticket 10, step 9 ("a possible stop every 100 m along each line").
+
+max_via_points:
+  values: [3]
+  role: fixed
+  unit: via-points in one candidate path (the generator tries every ordered choice of 1 up to this)
+  basis: Ticket 10, step 4 ("every ordered choice of 1 to 3 via-points").
+
+street_variants_k:
+  values: [2]
+  role: fixed
+  unit: alternative streets tried for each leg of a path (step 6)
+  basis: >
+    Ticket 10, step 6 ("2 or 3 alternative streets per leg"); the smaller value is taken. A
+    variant is kept only if it reaches more residents not near a stop for no more time, so a
+    larger value can only add candidates, never remove one.
+
+end_area_margin_km:
+  values: [1]
+  role: fixed
+  unit: km around the study area within which a line end is still allowed
+  basis: Ticket 10, allowed-end rule 3 ("inside the study area or within 1 km of it").

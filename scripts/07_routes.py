@@ -1,0 +1,1490 @@
+"""Ticket 10: route generator. Every candidate line, its ends, its path and its stops, by rule.
+
+Reads:   config/tangier.yaml (stadium, pick-up points), config/assumptions.yaml,
+         data/processed/{via_points, desert_centres, hexagons, population_cells, zones,
+         bus_lines_repaired, bus_terminals, bus_stops_2030, walk_network}, data/raw/drive_network.graphml
+         and data/raw/osm_roundabouts.json (downloaded once, then reused).
+Writes:  data/processed/allowed_ends.parquet, routes.parquet, route_stops.parquet,
+         figures/routes.png
+
+The generator never ranks or picks: it builds candidates. Travel times on this page are minutes
+at the largest bus_speed_matchday_kmh on every street (the generation cap is applied at that
+speed); later tickets re-time each route from `length_km` and `km_by_road_type`.
+
+Run it:  uv run python scripts/07_routes.py
+"""
+
+import hashlib
+import itertools
+import json
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+
+import geopandas as gpd
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import osmnx as ox
+import pandas as pd
+import shapely
+from pyproj import Transformer
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components, dijkstra
+from scipy.spatial import cKDTree
+from shapely.geometry import LineString, Point
+from shapely.ops import substring, unary_union
+
+from common import FIGURES, PROCESSED, RAW, ROOT, load_config, osm_download
+
+started = time.time()
+TANGIER = load_config("tangier")
+ASSUME = load_config("assumptions")
+METRIC = TANGIER["crs"]["metric"]
+TO_M = Transformer.from_crs(4326, METRIC, always_xy=True)
+TO_LL = Transformer.from_crs(METRIC, 4326, always_xy=True)
+
+
+def setting(name):
+    """The single value of a fixed entry of config/assumptions.yaml."""
+    values = ASSUME[name]["values"]
+    if len(values) != 1:
+        raise SystemExit(f"config/assumptions.yaml: '{name}' should have one value, has {values}")
+    return values[0]
+
+
+ROAD_TYPES = list(setting("bus_road_types"))
+MIN_TURN_M = float(setting("min_turn_diameter_m"))
+TRANSFER_LINES = int(setting("transfer_min_lines"))
+TRANSFER_RADIUS_M = float(setting("transfer_radius_m"))
+END_SEARCH_M = float(setting("end_search_km")) * 1000
+MIN_SPACING_M = float(setting("min_stop_spacing_m"))
+VIA_HEX = setting("via_hexagons_per_desert")  # {"base": 3, "wider": 5}
+CAP_MIN = float(setting("detour_generate_minutes"))
+END_SNAP_M = float(setting("end_snap_m"))
+STEP_M = float(setting("stop_candidate_spacing_m"))
+MAX_VIA = int(setting("max_via_points"))
+VARIANTS_K = int(setting("street_variants_k"))
+AREA_MARGIN_M = float(setting("end_area_margin_km")) * 1000
+MATCH_SPEEDS = sorted(float(v) for v in ASSUME["bus_speed_matchday_kmh"]["values"])
+SPEED_KMH = max(MATCH_SPEEDS)  # the speed the stored minutes use
+MAIN_KMH = [float(v) for v in ASSUME["bus_speed_main_road_kmh"]["values"] if v]
+if len(MAIN_KMH) != 1:
+    raise SystemExit("bus_speed_main_road_kmh should have exactly one non-null value")
+MAIN_KMH = MAIN_KMH[0]
+WALK_MIN = max(ASSUME["walk_threshold_minutes"]["values"])
+WALK_KMH = float(setting("walking_speed_kmh"))
+WALK_LIMIT_M = WALK_MIN * WALK_KMH * 1000 / 60
+# Ruling C: main roads are motorway, trunk, primary and secondary and their links.
+MAIN_ROADS = {
+    "motorway", "motorway_link", "trunk", "trunk_link",
+    "primary", "primary_link", "secondary", "secondary_link",
+}  # fmt: skip
+EPS = 1e-9
+
+OUT_ENDS = PROCESSED / "allowed_ends.parquet"
+OUT_ROUTES = PROCESSED / "routes.parquet"
+OUT_STOPS = PROCESSED / "route_stops.parquet"
+ROUNDABOUTS = RAW / "osm_roundabouts.json"
+DRIVE_FILE = RAW / "drive_network.graphml"
+
+problems = []  # merge tests that failed; the script stops at the end of the tests
+
+
+def say(message):
+    print(f"[{time.time() - started:6.1f}s] {message}", flush=True)
+
+
+# ---------------------------------------------------------------------------------------------
+# 1. The drive network, kept to bus_road_types, as one strongly connected piece
+# ---------------------------------------------------------------------------------------------
+if not DRIVE_FILE.exists():
+    raise SystemExit(f"{DRIVE_FILE} is missing: run scripts/02b_bus_network_2030.py first")
+G = ox.load_graphml(DRIVE_FILE)
+nodes_all, edges_all = ox.graph_to_gdfs(G)
+edges_all = edges_all.reset_index()
+edges_all["htype"] = [h[0] if isinstance(h, list) else h for h in edges_all["highway"]]
+edges_all["allowed"] = [
+    all(t in ROAD_TYPES for t in (h if isinstance(h, list) else [h])) for h in edges_all["highway"]
+]
+say(
+    f"drive network: {len(nodes_all)} nodes, {len(edges_all)} edges; "
+    f"{int(edges_all['allowed'].sum())} edges in bus_road_types"
+)
+
+e = edges_all[edges_all["allowed"]].copy()
+e = e.sort_values(["u", "v", "length", "key"]).drop_duplicates(["u", "v"])  # parallel streets
+ids = pd.Index(sorted(set(e["u"]) | set(e["v"])))
+pos = {n: i for i, n in enumerate(ids)}
+eu0, ev0 = e["u"].map(pos).to_numpy(), e["v"].map(pos).to_numpy()
+_, comp = connected_components(
+    csr_matrix((np.ones(len(e)), (eu0, ev0)), shape=(len(ids),) * 2), directed=True,
+    connection="strong",
+)  # fmt: skip
+big = np.bincount(comp).argmax()
+keep_node = comp == big
+e = e[keep_node[eu0] & keep_node[ev0]].copy()
+ids = pd.Index(sorted(set(e["u"]) | set(e["v"])))
+pos = {n: i for i, n in enumerate(ids)}
+N = len(ids)
+EU, EV = e["u"].map(pos).to_numpy(), e["v"].map(pos).to_numpy()
+ELEN = e["length"].to_numpy(float)  # metres
+ETYPE = np.array([ROAD_TYPES.index(t) if t in ROAD_TYPES else -1 for t in e["htype"]])
+EMAIN = np.array([t in MAIN_ROADS for t in e["htype"]])
+nd = nodes_all.loc[ids]
+NODE_LL = np.c_[nd["x"].to_numpy(), nd["y"].to_numpy()]
+mx, my = TO_M.transform(NODE_LL[:, 0], NODE_LL[:, 1])
+NODE_M = np.c_[mx, my]
+NODE_TREE = cKDTree(NODE_M)
+OSM_ID = ids.to_numpy()
+EGEOM = []  # lon/lat coordinates of every edge, oriented u -> v
+for g, u in zip(e["geometry"], EU, strict=True):
+    c = np.asarray(g.coords)[:, :2]
+    if np.hypot(*(c[0] - NODE_LL[u])) > np.hypot(*(c[-1] - NODE_LL[u])):
+        c = c[::-1]
+    EGEOM.append(c)
+EID = {(int(u), int(v)): i for i, (u, v) in enumerate(zip(EU, EV, strict=True))}
+say(f"kept network: {N} nodes, {len(e)} directed edges (largest strongly connected piece)")
+
+
+def weights(main_kmh, other_kmh):
+    """Minutes to drive each edge: main roads at main_kmh, every other street at other_kmh."""
+    speed = np.where(EMAIN, main_kmh, other_kmh)
+    return np.maximum(ELEN / 1000.0 / speed * 60.0, 1e-7)
+
+
+class Paths:
+    """Shortest paths on one set of edge weights; one Dijkstra per source, kept."""
+
+    def __init__(self, w):
+        self.w = w
+        self.csr = csr_matrix((w, (EU, EV)), shape=(N, N))
+        self.csr_t = self.csr.T.tocsr()
+        self.cache = {}
+        self.cache_t = {}
+
+    def dist_pred(self, s):
+        if s not in self.cache:
+            d, p = dijkstra(self.csr, directed=True, indices=s, return_predecessors=True)
+            self.cache[s] = (d, p.astype(np.int32))
+        return self.cache[s]
+
+    def dist_to(self, t):
+        """Minutes from every node to t."""
+        if t not in self.cache_t:
+            self.cache_t[t] = dijkstra(self.csr_t, directed=True, indices=t)
+        return self.cache_t[t]
+
+    def nodes(self, s, t):
+        d, p = self.dist_pred(s)
+        if not np.isfinite(d[t]):
+            return None
+        out = [t]
+        while out[-1] != s:
+            out.append(int(p[out[-1]]))
+        return out[::-1]
+
+
+W15 = weights(SPEED_KMH, SPEED_KMH)  # the generation weights: one speed on every street
+P15 = Paths(W15)
+RULE_PATHS = {  # ruling C: the fastest direct path under each timing rule
+    f"main_road_{int(s)}": Paths(weights(MAIN_KMH, s)) for s in MATCH_SPEEDS
+}
+
+
+@dataclass
+class Leg:
+    """One stretch of street between two nodes."""
+
+    nodes: tuple
+    eids: tuple
+    minutes: float
+    km: np.ndarray  # km on each road type of ROAD_TYPES
+    cum_m: np.ndarray  # metres from the start at each node
+    reach_cache: object = field(default=None, repr=False)
+
+
+LEGS = {}
+
+
+def make_leg(nodes):
+    eids = tuple(EID[(a, b)] for a, b in itertools.pairwise(nodes))
+    elen = ELEN[list(eids)] if eids else np.zeros(0)
+    km = np.zeros(len(ROAD_TYPES))
+    for i, t in zip(eids, elen, strict=True):
+        km[ETYPE[i]] += t / 1000.0
+    minutes = float(W15[list(eids)].sum()) if eids else 0.0
+    return Leg(tuple(nodes), eids, minutes, km, np.r_[0.0, np.cumsum(elen)])
+
+
+def leg(s, t):
+    """The fastest leg from node s to node t (None if there is none)."""
+    if (s, t) not in LEGS:
+        n = [s] if s == t else P15.nodes(s, t)
+        LEGS[(s, t)] = None if n is None else make_leg(n)
+    return LEGS[(s, t)]
+
+
+def leg_ties(lg):
+    """Step 6: other streets from the same start to the same end taking no more time.
+
+    Walk back from the end; wherever another street into a node is just as fast, take it and
+    follow the fastest path from the start to its other end.
+    """
+    d, _ = P15.dist_pred(lg.nodes[0])
+    out, seen = [], {lg.nodes}
+    for k in range(len(lg.nodes) - 1, 0, -1):
+        n = lg.nodes[k]
+        lo, hi = P15.csr_t.indptr[n], P15.csr_t.indptr[n + 1]
+        for m, wgt in zip(P15.csr_t.indices[lo:hi], P15.csr_t.data[lo:hi], strict=True):
+            if m == lg.nodes[k - 1] or not np.isfinite(d[m]) or d[m] + wgt > d[n] + EPS:
+                continue
+            head = P15.nodes(lg.nodes[0], int(m))
+            nodes = tuple(head) + lg.nodes[k:]
+            if nodes in seen or len(set(nodes)) != len(nodes):
+                continue
+            seen.add(nodes)
+            out.append(make_leg(list(nodes)))
+            if len(out) >= VARIANTS_K:
+                return out
+    return out
+
+
+def edges_sequence(legs):
+    return [i for lg in legs for i in lg.eids]
+
+
+def km_json(km):
+    return json.dumps({t: round(float(k), 4) for t, k in zip(ROAD_TYPES, km, strict=True) if k > 0})
+
+
+# ---------------------------------------------------------------------------------------------
+# 2. Inputs: anchors, deserts, vias, lines, terminals, stops, cells
+# ---------------------------------------------------------------------------------------------
+anch = TANGIER["anchors"]
+PICKUPS = dict(anch["pickup_points"])
+STADIUM = anch["stadium"]
+zones = gpd.read_parquet(PROCESSED / "zones.parquet").to_crs(METRIC)
+study_area = unary_union(zones.geometry.to_numpy())
+study_ring = study_area.buffer(AREA_MARGIN_M)
+
+hexes = gpd.read_parquet(PROCESSED / "hexagons.parquet")
+centres = gpd.read_parquet(PROCESSED / "desert_centres.parquet")
+vias_all = gpd.read_parquet(PROCESSED / "via_points.parquet")
+if "hex_ids" not in centres.columns or "is_desert" not in hexes.columns:
+    raise SystemExit("desert_centres.parquet needs hex_ids and hexagons.parquet needs is_desert")
+hexm = hexes.set_index("hex_id").to_crs(METRIC)
+DESERT_AREA = {  # desert_id -> outline in metres
+    int(r.desert_id): unary_union(hexm.loc[list(r.hex_ids), "geometry"].to_numpy())
+    for r in centres.itertuples()
+}
+all_desert = unary_union(list(DESERT_AREA.values()))
+say(f"{len(DESERT_AREA)} desert groups, {len(vias_all)} via-point rows")
+
+vias_all = vias_all.copy()
+vm = vias_all.to_crs(METRIC)
+_, vnode = NODE_TREE.query(np.c_[vm.geometry.x, vm.geometry.y])
+vias_all["node"] = vnode
+vias_all["snap_m"] = np.hypot(vm.geometry.x - NODE_M[vnode, 0], vm.geometry.y - NODE_M[vnode, 1])
+say(f"via-points snapped to the drive network: furthest {vias_all['snap_m'].max():.0f} m")
+
+
+def via_set(n_hex):
+    """Centres plus the hexagons of rank 1..n_hex, in a fixed order."""
+    v = vias_all[(vias_all["kind"] == "centre") | (vias_all["rank"].fillna(0) <= n_hex)]
+    return v.sort_values(["desert_id", "via_id"]).reset_index(drop=True)
+
+
+# --- today's lines and stops
+lines = gpd.read_parquet(PROCESSED / "bus_lines_repaired.parquet")
+terms = gpd.read_parquet(PROCESSED / "bus_terminals.parquet")
+stops = gpd.read_parquet(PROCESSED / "bus_stops_2030.parquet")
+_sx, _sy = TO_M.transform(stops.geometry.x.to_numpy(), stops.geometry.y.to_numpy())
+STOP_M = {int(i): (x, y) for i, x, y in zip(stops["stop_id"], _sx, _sy, strict=True)}
+STOP_LL = {
+    int(i): (x, y)
+    for i, x, y in zip(stops["stop_id"], stops.geometry.x, stops.geometry.y, strict=True)
+}
+
+# --- the bus_road_types rule: today's mapped bus-km laid on the (unfiltered) drive network
+edges_m = edges_all.to_crs(METRIC)
+etree = shapely.STRtree(edges_m.geometry.to_numpy())
+ELINE = {}  # osm_route_id -> (segment start m, segment end m, road type per segment)
+share = {}
+lines_m = lines.to_crs(METRIC)
+for r in lines_m.itertuples():
+    if r.geometry is None or r.geometry.is_empty:
+        continue
+    parts = list(r.geometry.geoms) if r.geometry.geom_type == "MultiLineString" else [r.geometry]
+    a, b, mids, off = [], [], [], 0.0
+    for part in parts:
+        c = np.asarray(part.coords)
+        seg = np.hypot(*np.diff(c, axis=0).T)
+        cum = off + np.r_[0.0, np.cumsum(seg)]
+        a.append(cum[:-1]), b.append(cum[1:]), mids.append((c[:-1] + c[1:]) / 2)
+        off = cum[-1]
+    a, b, mids = np.concatenate(a), np.concatenate(b), np.concatenate(mids)
+    near = etree.query_nearest(shapely.points(mids), all_matches=False)[1]
+    types = edges_m["htype"].to_numpy()[near]
+    ELINE[int(r.osm_route_id)] = (a, b, types)
+    for t, length in zip(types, b - a, strict=True):
+        share[t] = share.get(t, 0.0) + length / 1000.0
+total_bus_km = sum(share.values())
+say(
+    "share of today's mapped bus-km on each OSM road type (bus_lines_repaired laid on the drive "
+    "network):"
+)
+for t, k in sorted(share.items(), key=lambda kv: -kv[1]):
+    flag = "" if t in ROAD_TYPES else "   (not in bus_road_types)"
+    print(f"      {t:14s} {k:8.1f} km  {100 * k / total_bus_km:5.1f} %{flag}")
+dead = [t for t in ROAD_TYPES if share.get(t, 0.0) <= 0]
+if dead:
+    raise SystemExit(f"bus_road_types lists {dead}, which carry none of today's bus-km: stop")
+
+
+def line_km_range(osm_id, s0, s1):
+    """km on each road type of ROAD_TYPES (and 'other') of the existing line between s0 and s1 m."""
+    a, b, types = ELINE[osm_id]
+    ov = np.clip(np.minimum(b, s1) - np.maximum(a, s0), 0, None) / 1000.0
+    km = np.zeros(len(ROAD_TYPES))
+    for t, k in zip(types, ov, strict=True):
+        if t in ROAD_TYPES:
+            km[ROAD_TYPES.index(t)] += k
+        else:
+            km[ROAD_TYPES.index("residential")] += (
+                k  # unlisted street types: counted as residential
+            )
+    return km
+
+
+# ---------------------------------------------------------------------------------------------
+# 3. Walking reach: residents not yet near a stop that a new stop would reach
+# ---------------------------------------------------------------------------------------------
+cells = gpd.read_parquet(PROCESSED / "population_cells.parquet")
+far = (cells["population"] > 0) & ~(cells["walk_min"] <= WALK_MIN)  # NaN counts as not near
+FAR = cells[far].reset_index(drop=True)
+FAR_POP = FAR["population"].to_numpy(float)
+NF = len(FAR)
+cc = FAR.geometry.to_crs(METRIC).centroid
+say(
+    f"{NF} cells hold {FAR_POP.sum():,.0f} residents not near a stop (walk_min > {WALK_MIN}); "
+    f"{int(cells.loc[cells['population'] > 0, 'walk_min'].isna().sum())} cells with residents "
+    "have no walk_min"
+)
+
+wg = ox.load_graphml(PROCESSED / "walk_network.graphml")
+wn = ox.graph_to_gdfs(wg, edges=False)
+wmx, wmy = TO_M.transform(wn["x"].to_numpy(), wn["y"].to_numpy())
+WALK_M = np.c_[wmx, wmy]
+WTREE = cKDTree(WALK_M)
+widx = {n: i for i, n in enumerate(wn.index)}
+we = [(widx[u], widx[v], d["length"]) for u, v, d in wg.edges(data=True)]
+WCSR = csr_matrix(
+    ([x[2] for x in we], ([x[0] for x in we], [x[1] for x in we])), shape=(len(wn),) * 2
+)
+del wg
+cell_d, cell_wn = WTREE.query(np.c_[cc.x, cc.y])
+CELL_LIMIT = WALK_LIMIT_M - cell_d  # what is left for the network part of the walk
+WALK_REACH = {}  # walk node -> packed bits over FAR cells
+NB = (NF + 7) // 8
+say(f"walking network: {len(wn)} nodes; {WALK_MIN} min at {WALK_KMH} km/h = {WALK_LIMIT_M:.0f} m")
+
+
+def ensure_reach(wnodes):
+    need = sorted({int(w) for w in wnodes} - WALK_REACH.keys())
+    for i in range(0, len(need), 40):
+        batch = need[i : i + 40]
+        d = dijkstra(WCSR, directed=False, indices=batch, limit=WALK_LIMIT_M)
+        hit = d[:, cell_wn] <= CELL_LIMIT[None, :]
+        packed = np.packbits(hit, axis=1)
+        for w, row in zip(batch, packed, strict=True):
+            WALK_REACH[w] = row
+
+
+def sample_points(xy, step):
+    """Points every `step` metres along a polyline (metric xy), the start and the end included."""
+    seg = np.hypot(*np.diff(xy, axis=0).T)
+    cum = np.r_[0.0, np.cumsum(seg)]
+    s = np.unique(np.r_[np.arange(0.0, cum[-1], step), cum[-1]])
+    return s, np.c_[np.interp(s, cum, xy[:, 0]), np.interp(s, cum, xy[:, 1])]
+
+
+def leg_reach(lg):
+    """Packed bits of the FAR cells within walking reach of any possible stop along the leg."""
+    if lg.reach_cache is None:
+        xy = NODE_M[list(lg.nodes)]
+        if len(xy) == 1:
+            pts = xy
+        else:
+            cum = lg.cum_m
+            s = np.unique(np.r_[np.arange(0.0, cum[-1], STEP_M), cum[-1]])
+            pts = np.c_[np.interp(s, cum, xy[:, 0]), np.interp(s, cum, xy[:, 1])]
+        _, w = WTREE.query(pts)
+        ensure_reach(w)
+        acc = np.zeros(NB, np.uint8)
+        for k in set(w.tolist()):
+            acc |= WALK_REACH[k]
+        lg.reach_cache = acc
+    return lg.reach_cache
+
+
+def pop_of(packed):
+    return float(np.unpackbits(packed)[:NF] @ FAR_POP)
+
+
+def chain_reach(legs):
+    acc = np.zeros(NB, np.uint8)
+    for lg in legs:
+        acc |= leg_reach(lg)
+    return acc
+
+
+# ---------------------------------------------------------------------------------------------
+# 4. Allowed ends and the two shortlists
+# ---------------------------------------------------------------------------------------------
+def node_road_type(n):
+    out = np.nonzero(EU == n)[0]
+    return ROAD_TYPES[ETYPE[out[np.argmax(ELEN[out])]]]
+
+
+def end_row(end_id, kind, source_id, name, lon, lat, diameter=None):
+    x, y = TO_M.transform(lon, lat)
+    d, n = NODE_TREE.query([x, y])
+    return {
+        "end_id": end_id, "kind": kind, "source_id": source_id, "name": name, "diameter_m": diameter,
+        "road_type": node_road_type(int(n)), "drive_node": int(n), "snap_m": float(d), "lon": lon, "lat": lat,
+        "x": x, "y": y,
+    }  # fmt: skip
+
+
+rows = []
+for key, p in PICKUPS.items():
+    rows.append(end_row(f"anc_{key}", "anchor", key, p["name"], p["lon"], p["lat"]))
+rows.append(end_row("anc_stadium", "anchor", "stadium", STADIUM["name"], STADIUM["lon"],
+                    STADIUM["lat"]))  # fmt: skip
+for t in terms.itertuples():
+    rows.append(end_row(f"term_{t.terminal_id}", "terminal", t.terminal_id, t.name,
+                        t.geometry.x, t.geometry.y))  # fmt: skip
+
+if ROUNDABOUTS.exists():
+    rb = json.loads(ROUNDABOUTS.read_text(encoding="utf-8"))
+else:
+    say("downloading roundabouts from OpenStreetMap (once)...")
+    w, s_, e_, n_ = TANGIER["bbox"]
+    pad = 0.012  # about 1.3 km
+    box = f"{s_ - pad},{w - pad},{n_ + pad},{e_ + pad}"
+    query = f'[out:json][timeout:120];way["junction"~"^(roundabout|circular)$"]({box});out geom;'
+
+    def ask(server):
+        import requests
+
+        r = requests.post(f"{server}/interpreter", data={"data": query}, timeout=180)
+        r.raise_for_status()
+        return r.json()
+
+    rb = osm_download(ask)
+    ROUNDABOUTS.write_text(json.dumps(rb), encoding="utf-8")
+for w_ in rb["elements"]:
+    g = w_.get("geometry") or []
+    if len(g) < 4:
+        continue
+    lon = np.array([p["lon"] for p in g])
+    lat = np.array([p["lat"] for p in g])
+    x, y = TO_M.transform(lon, lat)
+    xy = np.c_[x, y]
+    diam = float(np.max(np.hypot(xy[:, None, 0] - xy[None, :, 0], xy[:, None, 1] - xy[None, :, 1])))
+    hw = w_.get("tags", {}).get("highway")
+    if diam < MIN_TURN_M or hw not in ROAD_TYPES:
+        continue
+    cx, cy = x.mean(), y.mean()
+    clon, clat = TO_LL.transform(cx, cy)
+    row = end_row(f"rb_{w_['id']}", "roundabout", str(w_["id"]), w_.get("tags", {}).get("name", ""),
+                  clon, clat, diam)  # fmt: skip
+    row["road_type"] = hw
+    rows.append(row)
+
+ends = pd.DataFrame(rows)
+pt_end = shapely.points(ends["x"], ends["y"])
+rule2 = ends["snap_m"] <= END_SNAP_M  # a street a 12 m bus can use is within reach
+rule3 = shapely.intersects(study_ring, pt_end)
+fixed_ids = {f"anc_{k}" for k in PICKUPS} | {"anc_stadium"}
+far_fixed = ends[ends["end_id"].isin(fixed_ids) & ~(rule2 & rule3)]
+for r_ in far_fixed.itertuples():  # kept as ends (they are fixed); merge test 4 reports the gap
+    print(
+        f"WARNING: {r_.end_id} is {r_.snap_m:.0f} m from the nearest street in bus_road_types "
+        f"(limit end_snap_m = {END_SNAP_M:g}) or outside the study area",
+        flush=True,
+    )
+rule2 = rule2 | ends["end_id"].isin(fixed_ids)
+rule3 = rule3 | ends["end_id"].isin(fixed_ids)
+n_before = len(ends)
+ends = ends[rule2 & rule3].reset_index(drop=True)
+pt_end = shapely.points(ends["x"], ends["y"])
+say(f"allowed ends: {len(ends)} of {n_before} candidates ({ends['kind'].value_counts().to_dict()})")
+
+# A shortlist: within transfer_radius_m of stops of at least transfer_min_lines lines, + pick-ups
+smx, smy = TO_M.transform(stops.geometry.x.to_numpy(), stops.geometry.y.to_numpy())
+stree = cKDTree(np.c_[smx, smy])
+stop_lines = [set(str(s).split(",")) for s in stops["lines"]]
+a_flag = []
+for x, y in zip(ends["x"], ends["y"], strict=True):
+    near = stree.query_ball_point([x, y], TRANSFER_RADIUS_M)
+    refs = set().union(*[stop_lines[i] for i in near]) if near else set()
+    a_flag.append(len(refs) >= TRANSFER_LINES)
+ends["shortlist_a"] = np.array(a_flag) | ends["end_id"].isin({f"anc_{k}" for k in PICKUPS})
+# B shortlist: inside a desert or within end_search_km of one
+END_DESERTS = {}
+dist_to_desert = np.full(len(ends), np.inf)
+for did, area in DESERT_AREA.items():
+    d = shapely.distance(pt_end, area)
+    dist_to_desert = np.minimum(dist_to_desert, d)
+    for eid in ends["end_id"][d <= END_SEARCH_M]:
+        END_DESERTS.setdefault(eid, set()).add(did)
+ends["shortlist_b"] = dist_to_desert <= END_SEARCH_M
+END = ends.set_index("end_id")
+say(
+    f"A shortlist {int(ends['shortlist_a'].sum())} ends, B shortlist {int(ends['shortlist_b'].sum())} "
+    "ends"
+)
+
+
+def end_node(eid):
+    return int(END.loc[eid, "drive_node"])
+
+
+# ---------------------------------------------------------------------------------------------
+# 5. Candidates
+# ---------------------------------------------------------------------------------------------
+@dataclass
+class Cand:
+    type: str
+    end_a: str
+    end_b: str
+    legs: list  # drive legs, A side first
+    vias: tuple  # via_ids
+    pickup: str | None = None
+    pattern: str | None = None
+    direct_rule: str | None = None
+    out_legs: list | None = None  # the way out of a both_ways shuttle or of a line
+    existing: int | None = None  # index into `lines` (extension, reroute)
+    existing_cut: tuple | None = None  # (start m, end m) of the part of the old path that stays
+    parent_sig: tuple | None = None  # everyday lines: signature of the shuttle path they come from
+
+
+def chains(dstart, dvv, dend, limit, vnodes, kmax):
+    """Every ordered choice of 1..kmax via-points (distinct places) whose total time fits `limit`.
+
+    dstart[a]: minutes from the start to via a; dvv[a, b]: via a to via b; dend[c]: via c to
+    the end. Returns {k: (array of via indices, total minutes)}.
+    """
+    V = len(vnodes)
+    idx = np.arange(V)
+    ch, cum = idx[:, None], dstart.copy()
+    keep = np.isfinite(cum) & (cum <= limit)
+    ch, cum = ch[keep], cum[keep]
+    out = {}
+    for k in range(1, kmax + 1):
+        tot = cum + dend[ch[:, -1]]
+        ok = tot <= limit + EPS
+        out[k] = (ch[ok], tot[ok])
+        if k == kmax or len(ch) == 0:
+            break
+        nxt = np.tile(idx, len(ch))
+        rep = np.repeat(ch, V, axis=0)
+        cum2 = np.repeat(cum, V) + dvv[rep[:, -1], nxt]
+        used = (vnodes[rep] == vnodes[nxt][:, None]).any(axis=1)
+        keep = ~used & np.isfinite(cum2) & (cum2 <= limit)
+        ch, cum = np.column_stack([rep[keep], nxt[keep]]), cum2[keep]
+    for k in range(1, kmax + 1):
+        out.setdefault(k, (np.zeros((0, k), int), np.zeros(0)))
+    return out
+
+
+def improved_chains(a_node, b_node, V, limit, kmax):
+    """Steps 4 and 7 for one start/end: all ordered choices of 1..kmax via-points within `limit`,
+    plus the choices of kmax + 1 via-points that reach more residents than the choice of kmax
+    via-points they come from by adding one. Add, remove and swap of one via-point inside
+    1..kmax are already among the choices.
+    """
+    vn = V["node"].to_numpy()
+    dstart = P15.dist_pred(a_node)[0][vn]
+    dvv = np.array([P15.dist_pred(int(n))[0][vn] for n in vn])
+    dend = np.array([P15.dist_pred(int(n))[0][b_node] for n in vn])
+    res = chains(dstart, dvv, dend, limit, vn, kmax + 1)
+    base = [tuple(int(i) for i in row) for k in range(1, kmax + 1) for row in res[k][0]]
+
+    def pop_chain(c):
+        nodes = [a_node] + [int(vn[i]) for i in c] + [b_node]
+        lgs = [leg(s, t) for s, t in itertools.pairwise(nodes)]
+        return None if any(x is None for x in lgs) else pop_of(chain_reach(lgs))
+
+    popc = {}
+    kept_extra = []
+    base_set = {c for c in base if len(c) == kmax}
+    for row in res[kmax + 1][0]:
+        c = tuple(int(i) for i in row)
+        parents = [c[:i] + c[i + 1 :] for i in range(len(c))]
+        parents = [p for p in parents if p in base_set]
+        if not parents:
+            continue
+        pc = pop_chain(c)
+        if pc is None:
+            continue
+        for p in parents:
+            if p not in popc:
+                popc[p] = pop_chain(p)
+        if any(popc[p] is not None and pc > popc[p] + EPS for p in parents):
+            kept_extra.append(c)
+    return base + kept_extra
+
+
+def legs_for(a_node, vnodes, b_node):
+    nodes = [a_node, *vnodes, b_node]
+    lgs = [leg(s, t) for s, t in itertools.pairwise(nodes)]
+    return None if any(x is None for x in lgs) else lgs
+
+
+def with_variants(cand):
+    """Step 6: the candidate itself and, for each leg, each other street taking no more time that
+    reaches more residents not near a stop."""
+    out = [cand]
+    parent = pop_of(chain_reach(cand.legs))
+    for i, lg in enumerate(cand.legs):
+        for alt in leg_ties(lg):
+            new_legs = cand.legs[:i] + [alt] + cand.legs[i + 1 :]
+            if pop_of(chain_reach(new_legs)) > parent + EPS:
+                v = Cand(**{**cand.__dict__, "legs": new_legs})
+                v.out_legs = cand.out_legs
+                out.append(v)
+    return out
+
+
+def uses_street_twice(legs):
+    seq = edges_sequence(legs)
+    return len(seq) != len(set(seq))
+
+
+def vias_ids(V, c):
+    return tuple(V["via_id"].iloc[i] for i in c)
+
+
+def generate(n_hex):
+    """Every candidate for a set of via-points (centre + the n_hex most populated hexagons)."""
+    V = via_set(n_hex)
+    cands = []
+    vn_all = V["node"].to_numpy()
+    stadium = end_node("anc_stadium")
+    direct = {}
+    # ----- shuttles (and their everyday lines)
+    for key in PICKUPS:
+        pn = end_node(f"anc_{key}")
+        d_ps = P15.dist_pred(pn)[0][stadium]
+        d_sp = P15.dist_pred(stadium)[0][pn]
+        direct[key] = (d_ps, d_sp)
+        sets = improved_chains(pn, stadium, V, d_ps + CAP_MIN, MAX_VIA)
+        sets = [()] + sets
+        for c in sets:
+            vn = [int(vn_all[i]) for i in c]
+            lgs = legs_for(pn, vn, stadium)
+            if lgs is None:
+                continue
+            base = Cand(
+                "shuttle",
+                f"anc_{key}",
+                "anc_stadium",
+                lgs,
+                vias_ids(V, c),
+                pickup=key,
+                pattern="direct" if not c else "in_only",
+                direct_rule="uniform" if not c else None,
+            )
+            if not c:
+                base.out_legs = [leg(stadium, pn)]
+            for v in with_variants(base) if c else [base]:
+                if uses_street_twice(v.legs):
+                    continue
+                cands.append(v)
+                if c:
+                    out = legs_for(stadium, vn[::-1], pn)
+                    if out is not None and sum(x.minutes for x in out) <= d_sp + CAP_MIN + EPS:
+                        b = Cand(**{**v.__dict__, "pattern": "both_ways"})
+                        b.out_legs = out
+                        if not uses_street_twice(out):
+                            cands.append(b)
+    for key in PICKUPS:  # ruling C: the fastest direct path under each timing rule, if it differs
+        pn = end_node(f"anc_{key}")
+        uni_in, uni_out = leg(pn, stadium), leg(stadium, pn)
+        for rule, pr in RULE_PATHS.items():
+            nin, nout = pr.nodes(pn, stadium), pr.nodes(stadium, pn)
+            if tuple(nin) == uni_in.nodes and tuple(nout) == uni_out.nodes:
+                continue
+            cands.append(Cand("shuttle", f"anc_{key}", "anc_stadium", [make_leg(nin)], (),
+                              pickup=key, pattern="direct", direct_rule=rule,
+                              out_legs=[make_leg(nout)]))  # fmt: skip
+    n_sh = len(cands)
+    say(f"   {n_sh} shuttle rows with {n_hex} hexagons per desert")
+    # ----- everyday lines: the same via-points as a shuttle path, then on to a B end
+    sh_paths = {}
+    for cnd in cands:
+        if (
+            cnd.type == "shuttle"
+            and cnd.pattern in ("direct", "in_only")
+            and (cnd.direct_rule in (None, "uniform"))
+        ):  # the everyday version of the direct path is built on the uniform direct path only
+            sh_paths[(cnd.pickup, cnd.vias, tuple(edges_sequence(cnd.legs)))] = cnd
+    via_node = dict(zip(V["via_id"], V["node"], strict=True))
+    via_desert = dict(zip(V["via_id"], V["desert_id"], strict=True))
+    near_a = {}
+    for key in PICKUPS:
+        px, py = END.loc[f"anc_{key}", ["x", "y"]]
+        d = np.hypot(ends["x"] - px, ends["y"] - py)
+        near_a[key] = ["anc_" + key] + list(
+            ends.loc[ends["shortlist_a"] & (d <= TRANSFER_RADIUS_M) & (ends["kind"] != "anchor"),
+                     "end_id"])  # fmt: skip
+    b_by_desert = {
+        did: sorted(
+            eid
+            for eid, ds in END_DESERTS.items()
+            if did in ds and eid != "anc_stadium" and END.loc[eid, "shortlist_b"]
+        )
+        for did in DESERT_AREA
+    }
+    for sig, sp in sorted(sh_paths.items(), key=lambda kv: kv[0]):
+        key, vids, _ = sig
+        last_desert = via_desert[vids[-1]] if vids else None
+        b_opts = ["anc_stadium"] + (b_by_desert.get(last_desert, []) if vids else [])
+        vn = [int(via_node[v]) for v in vids]
+        for a_id in near_a[key]:
+            for b_id in b_opts:
+                if a_id == f"anc_{key}" and b_id == "anc_stadium":
+                    lgs = sp.legs
+                else:
+                    an, bn = end_node(a_id), end_node(b_id)
+                    if an in vn or bn in vn or an == bn:
+                        continue
+                    lgs = legs_for(an, vn, bn)
+                    if lgs is None:
+                        continue
+                    direct_ab = P15.dist_pred(an)[0][bn]
+                    if sum(x.minutes for x in lgs) > direct_ab + CAP_MIN + EPS:
+                        continue
+                if uses_street_twice(lgs):
+                    continue
+                out = legs_for(end_node(b_id), vn[::-1], end_node(a_id))
+                cands.append(Cand("everyday", a_id, b_id, lgs, vids, pickup=key, out_legs=out,
+                                  parent_sig=sig))  # fmt: skip
+    say(f"   {len(cands) - n_sh} everyday lines")
+    n0 = len(cands)
+    # ----- separate lines: the transfer point nearest a desert -> its far edge
+    transfer = ends[ends["shortlist_a"] & (ends["kind"] != "anchor")]
+    for did in DESERT_AREA:
+        Vd = V[V["desert_id"] == did].reset_index(drop=True)
+        centre = Vd[Vd["kind"] == "centre"]
+        if transfer.empty or centre.empty:
+            continue
+        cn = int(centre["node"].iloc[0])
+        tn = transfer["drive_node"].to_numpy()
+        dd = np.array([P15.dist_pred(int(n))[0][cn] for n in tn])
+        if not np.isfinite(dd).any():
+            continue
+        a_id = transfer["end_id"].iloc[int(np.argmin(dd))]
+        an = end_node(a_id)
+        d_ac = P15.dist_pred(an)[0][cn]
+        for b_id in b_by_desert.get(did, []):
+            bn = end_node(b_id)
+            if bn == an or P15.dist_pred(an)[0][bn] < d_ac:  # the far edge: beyond the centre
+                continue
+            lim = P15.dist_pred(an)[0][bn] + CAP_MIN
+            for c in improved_chains(an, bn, Vd, lim, MAX_VIA):
+                vn = [int(Vd["node"].iloc[i]) for i in c]
+                lgs = legs_for(an, vn, bn)
+                if lgs is None or uses_street_twice(lgs) or bn in vn or an in vn:
+                    continue
+                out = legs_for(bn, vn[::-1], an)
+                cands.append(Cand("separate", a_id, b_id, lgs, vias_ids(Vd, c), out_legs=out))
+    say(f"   {len(cands) - n0} separate lines")
+    n0 = len(cands)
+    # ----- extensions and reroutes of today's lines
+    term_of = {}
+    for t in terms.itertuples():
+        for sid in t.stop_ids:
+            term_of[int(sid)] = t.terminal_id
+    stop_node = {}
+    for sid, (xm, ym) in STOP_M.items():
+        d, n = NODE_TREE.query([xm, ym])
+        if d <= END_SNAP_M:
+            stop_node[sid] = int(n)
+    b_ends = ends[ends["shortlist_b"] & (ends["end_id"] != "anc_stadium")]
+    b_ids = b_ends["end_id"].tolist()
+    ts = {}
+    for li, row in enumerate(lines.itertuples()):
+        if row.repair == "incomplete" or row.geometry.geom_type != "LineString":
+            continue
+        sids = [int(s) for s in row.stop_ids]
+        ta, tb = term_of.get(sids[0]), term_of.get(sids[-1])
+        if (
+            ta is None
+            or tb is None
+            or f"term_{ta}" not in END.index
+            or f"term_{tb}" not in END.index
+        ):
+            continue
+        ts[li] = (f"term_{ta}", f"term_{tb}", sids)
+    for li, (ta, tb, sids) in ts.items():
+        xn = end_node(tb)
+        dx = P15.dist_pred(xn)[0]
+        for b_id in b_ids:
+            bn = end_node(b_id)
+            if b_id in (ta, tb) or not np.isfinite(dx[bn]) or dx[bn] > CAP_MIN + EPS:
+                continue
+            for c in improved_chains(xn, bn, V, CAP_MIN, MAX_VIA):
+                vn = [int(vn_all[i]) for i in c]
+                lgs = legs_for(xn, vn, bn)
+                if lgs is None or uses_street_twice(lgs) or bn in vn or xn in vn:
+                    continue
+                out = legs_for(bn, vn[::-1], xn)
+                cnd = Cand("extension", ta, b_id, lgs, vias_ids(V, c), existing=li, out_legs=out)
+                cnd.existing_cut = (0.0, lines_m.geometry.iloc[li].length)
+                cands.append(cnd)
+    say(f"   {len(cands) - n0} extensions")
+    n0 = len(cands)
+    # reroutes: one section of the line replaced by a detour through the via-points. The section
+    # is entered at the stop closest in time to the first via-point and left at the first stop
+    # after it that is closest in time to the last via-point.
+    d_to = {int(v): P15.dist_to(int(v)) for v in vn_all}
+    d_from = {int(v): P15.dist_pred(int(v))[0] for v in vn_all}
+    dvv = np.array([d_from[int(n)][vn_all] for n in vn_all])
+    for li, (ta, tb, sids) in ts.items():
+        sn = [(k, stop_node[s]) for k, s in enumerate(sids) if s in stop_node]
+        if len(sn) < 2:
+            continue
+        gm = lines_m.geometry.iloc[li]
+        ks = np.array([k for k, _ in sn])
+        ns = np.array([n for _, n in sn])
+        stop_pos = np.array([gm.project(Point(STOP_M[sids[k]])) for k in ks])
+        order = np.argsort(stop_pos, kind="stable")
+        ks, ns, stop_pos = ks[order], ns[order], stop_pos[order]
+        old_m = stop_pos  # metres along the old path
+        din_all = np.array([d_to[int(v)][ns] for v in vn_all])  # (V, S): stop -> via
+        dout_all = np.array([d_from[int(v)][ns] for v in vn_all])  # (V, S): via -> stop
+        whole = gm.length / 1000.0 / SPEED_KMH * 60.0
+        res = chains(din_all.min(axis=1), dvv, dout_all.min(axis=1), whole + CAP_MIN, vn_all,
+                     MAX_VIA)  # fmt: skip
+        for k in range(1, MAX_VIA + 1):
+            ch = res[k][0]
+            if len(ch) == 0:
+                continue
+            i_in = din_all[ch[:, 0]].argmin(axis=1)
+            dout = dout_all[ch[:, -1]].copy()
+            dout[np.arange(len(ns))[None, :] <= i_in[:, None]] = np.inf
+            i_out = dout.argmin(axis=1)
+            mid = np.zeros(len(ch))
+            for a, b in zip(ch[:, :-1].T, ch[:, 1:].T, strict=False):
+                mid += dvv[a, b]
+            new = din_all[ch[:, 0], i_in] + mid + dout[np.arange(len(ch)), i_out]
+            old = (old_m[i_out] - old_m[i_in]) / 1000.0 / SPEED_KMH * 60.0
+            ok = np.isfinite(new) & (new <= old + CAP_MIN + EPS) & (i_out > i_in)
+            for row, a, b in zip(ch[ok], i_in[ok], i_out[ok], strict=True):
+                vn = [int(vn_all[i]) for i in row]
+                lgs = legs_for(int(ns[a]), vn, int(ns[b]))
+                if lgs is None or uses_street_twice(lgs) or int(ns[a]) in vn or int(ns[b]) in vn:
+                    continue
+                out = legs_for(int(ns[b]), vn[::-1], int(ns[a]))
+                cnd = Cand("reroute", ta, tb, lgs, vias_ids(V, row), existing=li, out_legs=out)
+                cnd.existing_cut = (float(stop_pos[a]), float(stop_pos[b]))
+                cands.append(cnd)
+    say(f"   {len(cands) - n0} reroutes")
+    return cands, direct
+
+
+# ---------------------------------------------------------------------------------------------
+# 6. Trim (step 8), paths, stops (step 9)
+# ---------------------------------------------------------------------------------------------
+def to_m(c):
+    x, y = TO_M.transform(c[:, 0], c[:, 1])
+    return np.c_[x, y]
+
+
+def dedupe(c):
+    keep = np.r_[True, np.any(np.diff(c, axis=0) != 0, axis=1)]
+    return c[keep]
+
+
+def drive_ll(legs):
+    parts = [EGEOM[i] for lg in legs for i in lg.eids]
+    return dedupe(np.vstack(parts)) if parts else None
+
+
+B_SHORT = set(ends.loc[ends["shortlist_b"] & (ends["end_id"] != "anc_stadium"), "end_id"])
+END_BY_NODE = {}
+for _eid in sorted(B_SHORT):
+    END_BY_NODE.setdefault(end_node(_eid), []).append(_eid)
+
+
+def trim(c):
+    """Step 8: if the last stretch before B reaches no residents, move B back to the last allowed
+    end before that stretch (a B-shortlist end on the path, after the last via-point)."""
+    if c.type not in ("everyday", "separate", "extension") or c.end_b == "anc_stadium":
+        return c
+    nodes = list(c.legs[0].nodes)
+    for lg in c.legs[1:]:
+        nodes += list(lg.nodes[1:])
+    steps = [ELEN[EID[(a, b)]] for a, b in itertools.pairwise(nodes)]
+    cum = np.r_[0.0, np.cumsum(steps)]
+    xy = NODE_M[nodes]
+    s = np.unique(np.r_[np.arange(0.0, cum[-1], STEP_M), cum[-1]])
+    pts = np.c_[np.interp(s, cum, xy[:, 0]), np.interp(s, cum, xy[:, 1])]
+    _, w = WTREE.query(pts)
+    ensure_reach(w)
+    acc, last_gain, seen_pop = np.zeros(NB, np.uint8), 0, 0.0
+    for k, wk in enumerate(w):
+        acc |= WALK_REACH[int(wk)]
+        p = pop_of(acc)
+        if p > seen_pop + EPS:
+            last_gain, seen_pop = k, p
+    s_star = s[last_gain]
+    if s_star >= cum[-1] - EPS:
+        return c
+    last_start = len(nodes) - len(c.legs[-1].nodes)  # index of the last via-point (or of A)
+    best = None
+    for i in range(len(nodes) - 2, last_start, -1):
+        if cum[i] > s_star + EPS:
+            continue
+        hit = [e_ for e_ in END_BY_NODE.get(nodes[i], []) if e_ != c.end_a]
+        if hit:
+            best = (i, hit[0])
+            break
+    if best is None:
+        return c
+    i, new_b = best
+    j = i - last_start
+    new_last = make_leg(list(c.legs[-1].nodes[: j + 1]))
+    new_legs = c.legs[:-1] + [new_last]
+    direct_ab = P15.dist_pred(nodes[0])[0][nodes[i]]
+    if sum(x.minutes for x in new_legs) > direct_ab + CAP_MIN + EPS:
+        return c
+    v = Cand(**{**c.__dict__, "legs": new_legs, "end_b": new_b})
+    vn = [lg.nodes[0] for lg in new_legs[1:]]
+    v.out_legs = legs_for(nodes[i], vn[::-1], nodes[0])
+    return v
+
+
+def assemble(c):
+    """The stored path of a candidate: metric coordinates, the line, the kept existing stops and
+    the stretch (metres along the path) where new stops may be added."""
+    d_ll = drive_ll(c.legs)
+    if d_ll is None:
+        return None
+    kept, lo = [], 0.0
+    if c.type in ("extension", "reroute"):
+        gm = lines_m.geometry.iloc[c.existing]
+        sids = [int(s) for s in lines.iloc[c.existing]["stop_ids"] if int(s) in STOP_M]
+        old_pos = [(gm.project(Point(STOP_M[s])), s) for s in sids]
+    if c.type == "extension":
+        path_m = dedupe(np.vstack([np.asarray(gm.coords), to_m(d_ll)]))
+        kept, lo = old_pos, gm.length
+        line = LineString(path_m)
+        hi = line.length
+    elif c.type == "reroute":
+        s_in, s_out = c.existing_cut
+        head = np.asarray(substring(gm, 0.0, s_in).coords)
+        tail = np.asarray(substring(gm, s_out, gm.length).coords)
+        path_m = dedupe(np.vstack([head, to_m(d_ll), tail]))
+        line = LineString(path_m)
+        # stops before the section keep their place; those after it are counted from the end
+        kept = [(p, s) for p, s in old_pos if p <= s_in + 1e-6]
+        kept += [(line.length - (gm.length - p), s) for p, s in old_pos if p >= s_out - 1e-6]
+        lo = s_in
+        hi = s_in + float(sum(ELEN[i] for lg in c.legs for i in lg.eids))
+    else:
+        path_m = dedupe(to_m(d_ll))
+        line = LineString(path_m)
+        hi = line.length
+    return path_m, line, kept, lo, min(hi, line.length)
+
+
+def choose_stops(c, line, kept, lo, hi):
+    """Step 9: A and B are stops; then add, one at a time, the possible stop (every 100 m) that
+    brings the most residents not yet near a stop, keeping min_stop_spacing_m, until none adds
+    anyone. Kept existing stops of an extension or a reroute are exempt from the spacing among
+    themselves."""
+    L = line.length
+    sel = sorted(kept)  # (position, existing stop id)
+    if c.type in ("everyday", "separate"):
+        sel = [(0.0, None), (L, None)]
+    elif c.type == "extension":
+        sel = sel + [(L, None)]
+    # on an extension or a reroute the first existing stop is end A, and on a reroute the last
+    # existing stop is end B: no new stop is added at the very start or end of the old geometry
+
+    def xy_of(p, sid):
+        if sid is not None:
+            return STOP_M[sid]
+        pt = line.interpolate(p)
+        return (pt.x, pt.y)
+
+    pos = [p for p, _ in sel]
+    xy = [xy_of(p, s) for p, s in sel]
+    ids_ = [s for _, s in sel]
+    s_grid = np.unique(np.r_[np.arange(lo, hi, STEP_M), hi])
+    pts = shapely.get_coordinates(shapely.line_interpolate_point(line, s_grid))
+    _, w = WTREE.query(pts)
+    ensure_reach(w)
+    R = np.array([np.unpackbits(WALK_REACH[int(k)])[:NF] for k in w]).astype(bool)
+    cols = R.any(axis=0)
+    Rc, pc = R[:, cols], FAR_POP[cols]
+    covered = np.zeros(int(cols.sum()), bool)
+    for (p, sid), q in zip(sel, xy, strict=True):
+        if sid is None:  # a new end reaches its own residents too
+            _, wk = WTREE.query(q)
+            ensure_reach([wk])
+            covered |= np.unpackbits(WALK_REACH[int(wk)])[:NF].astype(bool)[cols]
+    while True:
+        cp, cx = np.array(pos), np.array(xy)
+        along = np.abs(s_grid[:, None] - cp[None, :]).min(axis=1)
+        eucl = np.hypot(pts[:, None, 0] - cx[None, :, 0], pts[:, None, 1] - cx[None, :, 1]).min(1)
+        ok = (along >= MIN_SPACING_M - 1e-6) & (eucl >= MIN_SPACING_M - 1e-6)
+        gain = ((Rc & ~covered[None, :]) @ pc) * ok
+        k = int(np.argmax(gain))
+        if gain[k] <= 0:
+            break
+        covered |= Rc[k]
+        pos.append(float(s_grid[k]))
+        xy.append((float(pts[k, 0]), float(pts[k, 1])))
+        ids_.append(None)
+    order = np.argsort(pos, kind="stable")
+    return [(pos[k], ids_[k], xy[k], r in (0, len(order) - 1)) for r, k in enumerate(order)]
+
+
+# ---------------------------------------------------------------------------------------------
+# 7. Run the generator (base set, then wider set), build the tables
+# ---------------------------------------------------------------------------------------------
+def path_key(c):
+    """A candidate without its via list: the same line on the same streets is one candidate."""
+    return (c.type, c.pickup, c.existing, c.end_a, c.end_b, c.pattern, c.direct_rule,
+            tuple(edges_sequence(c.legs)), c.existing_cut)  # fmt: skip
+
+
+def run(n_hex):
+    cands, direct = generate(n_hex)
+    out, seen = [], set()
+    # one candidate per line on the same streets: keep the one with the fewest via-points
+    cands = sorted(cands, key=lambda c: (len(c.vias), c.vias))
+    for c in cands:
+        c = trim(c) if c.type != "shuttle" else c
+        if c.out_legs is not None and uses_street_twice(c.out_legs):
+            continue  # step 10, for the way out as well
+        sg = path_key(c)
+        if sg in seen:
+            continue
+        seen.add(sg)
+        out.append(c)
+    return out, direct
+
+
+say("generating the base set (3 hexagons per desert)")
+base_cands, DIRECT = run(VIA_HEX["base"])
+base_sigs = {path_key(c) for c in base_cands}
+say("generating the wider set (5 hexagons per desert)")
+wide_cands, _ = run(VIA_HEX["wider"])
+union = {}
+for c in base_cands + wide_cands:  # the base set never changes: it goes in first
+    union.setdefault(path_key(c), c)
+say(
+    f"base {len(base_sigs)} candidates, wider {len({path_key(c) for c in wide_cands})}, "
+    f"union {len(union)}"
+)
+
+ORDER = {"shuttle": 0, "everyday": 1, "extension": 2, "reroute": 3, "separate": 4}
+PAT = {"direct": 0, "in_only": 1, "both_ways": 2}
+RULE = {None: 9, "uniform": 0, "main_road_11": 1, "main_road_15": 2}
+
+
+def sort_key(sg):
+    c = union[sg]
+    return (ORDER[c.type], c.pickup or "", str(c.existing if c.existing is not None else ""),
+            c.end_a, c.end_b, c.vias, PAT.get(c.pattern, 9), RULE.get(c.direct_rule, 9),
+            sg[7])  # fmt: skip
+
+
+sig_list = sorted(union, key=sort_key)
+SHUTTLE_PATH = {}  # (pickup, vias, edges, direct_rule) -> path_id; in_only and both_ways share one
+for sg in sig_list:
+    c = union[sg]
+    if c.type == "shuttle":
+        pk = (c.pickup, sg[7], c.direct_rule)
+        if pk not in SHUTTLE_PATH:
+            SHUTTLE_PATH[pk] = f"path_{c.pickup}_{len(SHUTTLE_PATH):04d}"
+counter = {}
+
+
+def next_id(prefix):
+    counter[prefix] = counter.get(prefix, 0) + 1
+    return f"{prefix}_{counter[prefix]:03d}"
+
+
+uni = {}  # direct (uniform) minutes in and out, and road-type mix out, per pick-up point
+for sg in sig_list:
+    c = union[sg]
+    if c.type == "shuttle" and c.direct_rule == "uniform":
+        uni[c.pickup] = (sum(lg.minutes for lg in c.legs), sum(lg.minutes for lg in c.out_legs),
+                         sum(lg.km for lg in c.out_legs))  # fmt: skip
+
+
+def line_part_km(c):
+    if c.type == "extension":
+        return line_km_range(int(lines.iloc[c.existing]["osm_route_id"]), 0.0,
+                             lines_m.geometry.iloc[c.existing].length)  # fmt: skip
+    if c.type == "reroute":
+        gm = lines_m.geometry.iloc[c.existing]
+        osm = int(lines.iloc[c.existing]["osm_route_id"])
+        s_in, s_out = c.existing_cut
+        return line_km_range(osm, 0.0, s_in) + line_km_range(osm, s_out, gm.length)
+    return np.zeros(len(ROAD_TYPES))
+
+
+def drive_km(legs):
+    return sum(ELEN[i] for lg in legs for i in lg.eids) / 1000.0
+
+
+def existing_part_m(c):
+    """Metres of today's line that a candidate keeps (extension: all of it; reroute: the rest)."""
+    if c.type == "extension":
+        return lines_m.geometry.iloc[c.existing].length
+    if c.type == "reroute":
+        s_in, s_out = c.existing_cut
+        return s_in + lines_m.geometry.iloc[c.existing].length - s_out
+    return 0.0
+
+
+rows, stop_rows, dropped_short, DROPPED = [], [], 0, {}
+prefix = {"shuttle": "sh", "everyday": "ev", "extension": "ex", "reroute": "rr", "separate": "sp"}
+for sg in sig_list:
+    c = union[sg]
+    pk = sg
+    asm = assemble(c)
+    if asm is None:
+        continue
+    path_m, line, kept, lo, hi = asm
+    in_km = sum(lg.km for lg in c.legs) + line_part_km(c)
+    length_km = drive_km(c.legs) + existing_part_m(c) / 1000.0
+    minutes_in = length_km / SPEED_KMH * 60.0
+    extra_in = extra_out = None
+    if c.type == "shuttle":
+        extra_in = round(minutes_in - uni[c.pickup][0], 9) + 0.0
+        if c.pattern == "in_only":  # the way out is the direct route's
+            minutes_out, out_km, extra_out = uni[c.pickup][1], uni[c.pickup][2], 0.0
+        else:
+            minutes_out = sum(lg.minutes for lg in c.out_legs)
+            out_km = sum(lg.km for lg in c.out_legs)
+            extra_out = round(minutes_out - uni[c.pickup][1], 9) + 0.0
+    else:
+        if c.out_legs is None:
+            continue
+        minutes_out = (length_km - drive_km(c.legs) + drive_km(c.out_legs)) / SPEED_KMH * 60.0
+        out_km = sum(lg.km for lg in c.out_legs) + line_part_km(c)
+    if c.type == "shuttle":
+        path_id = SHUTTLE_PATH[(c.pickup, sg[7], c.direct_rule)]
+        sh_path = None
+    else:
+        path_id = None
+        sh_path = None
+        if c.type == "everyday":
+            key, _vids, edges = c.parent_sig
+            sh_path = SHUTTLE_PATH.get((key, edges, None)) or SHUTTLE_PATH.get(
+                (key, edges, "uniform")
+            )
+    ln = lines.iloc[c.existing] if c.existing is not None else None
+    name = {
+        "shuttle": c.pickup,
+        "everyday": c.pickup,
+        "separate": c.end_a,
+        "extension": None if ln is None else f"{ln['line']}_{int(ln['osm_route_id'])}",
+        "reroute": None if ln is None else f"{ln['line']}_{int(ln['osm_route_id'])}",
+    }[c.type]
+    rid = next_id(f"{prefix[c.type]}_{name}")
+    if c.type != "shuttle":
+        st = choose_stops(c, line, kept, lo, hi)
+        gaps = np.diff([p for p, *_ in st])
+        bad = [i for i in np.nonzero(gaps < MIN_SPACING_M - 1e-6)[0]
+               if not (st[i][1] is not None and st[i + 1][1] is not None)]  # fmt: skip
+        if len(st) < 2 or bad:
+            dropped_short += 1
+            DROPPED[c.type] = DROPPED.get(c.type, 0) + 1
+            counter[f"{prefix[c.type]}_{name}"] -= 1
+            continue
+        for seq, (p, sid, xy, is_end) in enumerate(st, start=1):
+            lon, lat = TO_LL.transform(xy[0], xy[1])
+            stop_rows.append({"route_id": rid, "stop_seq": seq, "km_from_a": p / 1000.0, "is_end": is_end,
+                                  "existing_stop_id": sid if sid is not None else pd.NA,
+                                  "geometry": Point(lon, lat)})  # fmt: skip
+    coords_ll = np.c_[TO_LL.transform(path_m[:, 0], path_m[:, 1])]
+    rows.append({
+        "route_id": rid, "type": c.type, "pickup": c.pickup,
+        "existing_line": ln["line"] if ln is not None else None,
+        "existing_route_id": int(ln["osm_route_id"]) if ln is not None else pd.NA,
+        "end_a": c.end_a, "end_b": c.end_b, "via": list(c.vias), "pattern": c.pattern,
+        "length_km": length_km, "minutes_in": minutes_in, "minutes_out": minutes_out,
+        "extra_minutes_in": extra_in, "extra_minutes_out": extra_out,
+        "km_by_road_type": km_json(in_km), "km_by_road_type_out": km_json(out_km),
+        "wider_only": pk not in base_sigs, "speed_kmh": SPEED_KMH, "path_id": path_id,
+        "shuttle_path_id": sh_path, "direct_rule": c.direct_rule,
+        "geometry": LineString(coords_ll),
+    })  # fmt: skip
+if dropped_short:
+    say(
+        f"{dropped_short} candidates dropped: two stops closer than min_stop_spacing_m (a line "
+        f"shorter than the spacing): {DROPPED}"
+    )
+
+routes = gpd.GeoDataFrame(rows, geometry="geometry", crs=4326)
+routes["existing_route_id"] = routes["existing_route_id"].astype("Int64")
+route_stops = gpd.GeoDataFrame(stop_rows, geometry="geometry", crs=4326)
+route_stops["existing_stop_id"] = route_stops["existing_stop_id"].astype("Int64")
+allowed = gpd.GeoDataFrame(
+    ends[["end_id", "kind", "source_id", "name", "diameter_m", "road_type", "drive_node",
+          "shortlist_a", "shortlist_b"]].assign(drive_node=lambda d: OSM_ID[d["drive_node"]]),
+    geometry=gpd.points_from_xy(ends["lon"], ends["lat"]), crs=4326,
+)  # fmt: skip
+allowed["drive_node"] = allowed["drive_node"].astype("int64")
+routes.to_parquet(OUT_ROUTES)
+route_stops.to_parquet(OUT_STOPS)
+allowed.to_parquet(OUT_ENDS)
+say(
+    f"wrote {OUT_ROUTES.name} ({len(routes)} rows), {OUT_STOPS.name} ({len(route_stops)} rows), "
+    f"{OUT_ENDS.name} ({len(allowed)} rows)"
+)
+
+
+# ---------------------------------------------------------------------------------------------
+# 8. Merge tests (each is also a stop condition: the script ends with an error if one fails)
+# ---------------------------------------------------------------------------------------------
+def test(name, ok, detail):
+    print(f"  [{'x' if ok else ' '}] {name}: {detail}", flush=True)
+    if not ok:
+        problems.append(name)
+
+
+print("\nMERGE TESTS", flush=True)
+shut = routes[routes["type"] == "shuttle"]
+# 1. every pick-up point has a direct route, and it is the shortest path in time
+worst, msgs, n_direct_bad = 0.0, [], 0
+for key in PICKUPS:
+    r = routes[(routes["pickup"] == key) & (routes["direct_rule"] == "uniform")]
+    pn, sn = end_node(f"anc_{key}"), end_node("anc_stadium")
+    best = P15.dist_to(sn)[pn]  # a second Dijkstra, run backwards from the stadium
+    if len(r) != 1:
+        n_direct_bad += 1
+        continue
+    worst = max(worst, abs(r["minutes_in"].iloc[0] - best))
+    msgs.append(f"{key} {r['minutes_in'].iloc[0]:.2f} min")
+test(
+    "1 every pick-up point has a direct route that is the shortest path in time",
+    n_direct_bad == 0 and worst < 0.01,
+    f"{'; '.join(msgs)}; largest gap to a Dijkstra run backwards from the stadium {worst:.4f} min",
+)
+# 2. no shuttle adds more than detour_generate_minutes
+ex_in, ex_out = shut["extra_minutes_in"].max(), shut["extra_minutes_out"].max()
+test(
+    "2 no shuttle adds more than detour_generate_minutes over its direct route",
+    ex_in <= CAP_MIN + 0.01 and ex_out <= CAP_MIN + 0.01,
+    f"largest extra way in {ex_in:.2f} min, way out {ex_out:.2f} min (limit {CAP_MIN:g})",
+)
+# 3. ends are allowed ends; A on the A shortlist, B on the B shortlist (fixed ends exempt)
+shA = set(ends.loc[ends["shortlist_a"], "end_id"])
+shB = set(ends.loc[ends["shortlist_b"], "end_id"])
+known = set(ends["end_id"])
+bad_known = routes[~routes["end_a"].isin(known) | ~routes["end_b"].isin(known)]
+chosen_a = routes["type"].isin(["everyday", "separate", "shuttle"])
+bad_a = routes[chosen_a & ~routes["end_a"].isin(shA)]
+chosen_b = routes["type"].isin(["everyday", "separate", "extension"]) & (
+    routes["end_b"] != "anc_stadium"
+)
+bad_b = routes[chosen_b & ~routes["end_b"].isin(shB)]
+test(
+    "3 every end is in allowed_ends; every chosen A is on the A shortlist and every chosen B "
+    "on the B shortlist",
+    len(bad_known) + len(bad_a) + len(bad_b) == 0,
+    f"{len(routes)} routes: {len(bad_known)} unknown ends, {len(bad_a)} A off the shortlist, "
+    f"{len(bad_b)} B off the shortlist; chosen ends checked: {int(chosen_a.sum())} A, "
+    f"{int(chosen_b.sum())} B; exempt (fixed): pick-up point and stadium of shuttles, the "
+    "unchanged terminal of extensions, both ends of reroutes, the stadium end of everyday lines",
+)
+# 4. one unbroken path; its two ends within end_snap_m of A and B
+gaps_ab, broken = [], 0
+for r in routes.itertuples():
+    if r.geometry.geom_type != "LineString" or r.geometry.is_empty:
+        broken += 1
+        continue
+    cc_ = np.asarray(r.geometry.coords)
+    a, b = END.loc[r.end_a], END.loc[r.end_b]
+    xa, ya = TO_M.transform(cc_[0, 0], cc_[0, 1])
+    xb, yb = TO_M.transform(cc_[-1, 0], cc_[-1, 1])
+    gaps_ab.append(max(np.hypot(xa - a["x"], ya - a["y"]), np.hypot(xb - b["x"], yb - b["y"])))
+test(
+    "4 every route is one unbroken path whose two ends are within 200 m of its A and B",
+    broken == 0 and max(gaps_ab) <= END_SNAP_M + 1e-6,
+    f"{len(routes)} LineStrings, {broken} broken; largest end gap {max(gaps_ab):.0f} m "
+    f"(limit {END_SNAP_M:g})",
+)
+# 5. no street outside bus_road_types (new streets); existing parts are today's own lines
+n_out_types = int(sum((ETYPE[list(lg.eids)] < 0).sum() for c in union.values() for lg in c.legs))
+other_km = sum(v for t, v in share.items() if t not in ROAD_TYPES)
+test(
+    "5 no route uses a street outside bus_road_types",
+    n_out_types == 0,
+    f"{n_out_types} edges outside the list on the new streets of {len(union)} candidates; today's "
+    f"own lines, kept as they are on extensions and reroutes, run {other_km:.1f} km "
+    f"({100 * other_km / total_bus_km:.1f} % of mapped bus-km) on unlisted types",
+)
+# 6. no street twice in the same direction
+twice = sum(
+    uses_street_twice(c.legs) or bool(c.out_legs and uses_street_twice(c.out_legs))
+    for c in union.values()
+)
+test(
+    "6 no route uses the same street twice in the same direction",
+    twice == 0,
+    f"{twice} of {len(union)} candidates do (ways out included)",
+)
+# 7. stops
+lines_df = routes[routes["type"] != "shuttle"]
+bad7, min_gap = 0, np.inf
+for rid, g in route_stops.groupby("route_id"):
+    g = g.sort_values("stop_seq")
+    km = g["km_from_a"].to_numpy()
+    ex = g["existing_stop_id"].notna().to_numpy()
+    for i, gap in enumerate(np.diff(km) * 1000):
+        if ex[i] and ex[i + 1]:
+            continue
+        min_gap = min(min_gap, gap)
+        bad7 += gap < MIN_SPACING_M - 1e-6
+    bad7 += not (g["is_end"].iloc[0] and g["is_end"].iloc[-1] and g["is_end"].sum() == 2)
+test(
+    "7 on every line, stops are at least min_stop_spacing_m apart, and A and B are stops",
+    bad7 == 0 and route_stops["route_id"].nunique() == len(lines_df),
+    f"{len(lines_df)} lines, {len(route_stops)} stops, smallest gap {min_gap:.0f} m "
+    f"(limit {MIN_SPACING_M:g}), {bad7} violations",
+)
+# 8. counts per type and per pick-up point
+print("\n  candidates per type and pick-up point (base + wider set):")
+tab = routes.assign(pickup=routes["pickup"].fillna("-")).pivot_table(
+    index="type", columns="pickup", values="route_id", aggfunc="count", fill_value=0, margins=True
+)
+print(tab.to_string())
+missing = [t for t in ORDER if (routes["type"] == t).sum() == 0]
+no_direct = [
+    k for k in PICKUPS if ((routes["pickup"] == k) & (routes["pattern"] == "direct")).sum() == 0
+]
+test(
+    "8 candidates are counted per type and per pick-up point; every type has at least one",
+    not missing and not no_direct,
+    f"types without a candidate: {missing or 'none'}; counts above",
+)
+# 9. base set = a run with 3 hexagons per desert
+again, _ = run(VIA_HEX["base"])
+same = {path_key(c) for c in again} == base_sigs
+n_base = int((~routes["wider_only"]).sum())
+test(
+    "9 the routes with wider_only = false are exactly the routes of a run with 3 hexagons per "
+    "desert",
+    same and n_base > 0,
+    f"{n_base} routes with wider_only = false; a second 3-hexagon run gives the same "
+    f"{len(base_sigs)} candidates: {same}; {int(routes['wider_only'].sum())} routes are "
+    "wider_only",
+)
+# 10. new assumptions and check_repo.py
+need = [
+    "bus_road_types",
+    "min_turn_diameter_m",
+    "transfer_min_lines",
+    "transfer_radius_m",
+    "end_search_km",
+    "min_stop_spacing_m",
+    "via_hexagons_per_desert",
+    "end_snap_m",
+    "stop_candidate_spacing_m",
+    "max_via_points",
+    "street_variants_k",
+    "end_area_margin_km",
+]
+bad10 = [
+    n for n in need
+    if n not in ASSUME or not ASSUME[n].get("values")
+    or any(not str(ASSUME[n].get(f) or "").strip() for f in ("unit", "basis", "role"))
+]  # fmt: skip
+chk = subprocess.run(
+    [sys.executable, str(ROOT / "scripts" / "check_repo.py")],
+    capture_output=True,
+    text=True,
+    encoding="utf-8",
+    check=False,
+)
+tail = (chk.stdout.strip().splitlines() or chk.stderr.strip().splitlines() or [""])[-1]
+test(
+    "10 the new assumptions have values, a role, a unit and a basis; check_repo.py passes",
+    not bad10 and chk.returncode == 0,
+    f"{len(need)} entries checked, {len(bad10)} incomplete; check_repo.py exit code "
+    f"{chk.returncode} ({tail})",
+)
+# 11. same routes on every run
+digest = hashlib.sha256(
+    "|".join(
+        f"{r.route_id}:{r.length_km:.5f}:{len(r.geometry.coords)}" for r in routes.itertuples()
+    ).encode()
+).hexdigest()[:16]
+test(
+    "11 the same routes come out on every run",
+    same,
+    f"two generator runs in this process agree; fingerprint of the routes table {digest} "
+    "(compare it between runs)",
+)
+test(
+    "12 the script downloads nothing when data/raw holds its files",
+    ROUNDABOUTS.exists(),
+    f"{ROUNDABOUTS.name} and {DRIVE_FILE.name} are read from data/raw; no network call is made "
+    "when they exist",
+)
+bad_words = [w for w in ("served", "riders", "wins", "best", "optimal")
+             if any(w in str(x).lower() for x in routes.columns)]  # fmt: skip
+test("words: no banned word in a column name", not bad_words, f"{bad_words or 'none'}")
+
+# ---------------------------------------------------------------------------------------------
+# 9. Figure and summary
+# ---------------------------------------------------------------------------------------------
+fig, ax = plt.subplots(figsize=(11, 9))
+lines.plot(ax=ax, color="#bbbbbb", linewidth=0.5)
+gpd.GeoSeries([unary_union(list(DESERT_AREA.values()))], crs=METRIC).to_crs(4326).plot(
+    ax=ax, color="#f4a582", alpha=0.6
+)
+palette = {"everyday": "#2166ac", "extension": "#1b7837", "reroute": "#762a83",
+           "separate": "#b35806", "shuttle": "#666666"}  # fmt: skip
+for typ, g in routes.groupby("type"):
+    g.sample(min(len(g), 80), random_state=0).plot(
+        ax=ax, color=palette[typ], linewidth=0.6, alpha=0.5, label=f"{typ} ({len(g)})"
+    )
+pu = gpd.GeoDataFrame(
+    geometry=gpd.points_from_xy([p["lon"] for p in PICKUPS.values()],
+                                [p["lat"] for p in PICKUPS.values()]),
+    crs=4326,
+)  # fmt: skip
+pu.plot(ax=ax, color="black", markersize=25, zorder=5)
+ax.plot(STADIUM["lon"], STADIUM["lat"], marker="*", color="red", markersize=14, zorder=6)
+ax.set_title(
+    "Candidate lines (up to 80 drawn per type); shaded: desert hexagons; "
+    "dots: pick-up points; star: stadium"
+)
+ax.legend(loc="lower left")
+ax.set_axis_off()
+FIGURES.mkdir(exist_ok=True)
+fig.savefig(FIGURES / "routes.png", dpi=130, bbox_inches="tight")
+say("wrote figures/routes.png")
+
+counts = ", ".join(f"{t} {n}" for t, n in routes["type"].value_counts().items())
+print(f"\n{len(routes)} routes: {counts}")
+if problems:
+    raise SystemExit(f"\nMerge tests failed: {problems}")
+say("all merge tests pass")

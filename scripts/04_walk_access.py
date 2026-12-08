@@ -9,7 +9,10 @@ Reads   data/processed/population_cells.parquet  from 03_population_grid.py: res
 Writes  data/processed/population_cells.parquet  the same file, with walk_min and walk_min_urban
         data/processed/access_by_zone.csv        per zone and stop definition: residents and
                                                  share beyond 5, 10 and 15 minutes
-        figures/walk_access.png                  map of the walking times and the shares
+        data/processed/access_sensitivity.csv    the headline without Gueznaia, under an even
+                                                 population pattern, by straight line, on OSM
+                                                 stops alone (audit findings 24, 26, 27)
+        figures/walk_access.png                 map of the walking times and the shares
 
 Two definitions of a bus stop, because the choice moves the headline (ticket 06):
   all     every stop on at least one line             -> walk_min
@@ -478,13 +481,173 @@ if len(osm_only) < len(stops):
     for definition, column in DEFINITIONS.items():
         mask = (stops.source == "osm").to_numpy() & stops[f"in_{definition}"].to_numpy()
         today[column] = cell_minutes(mask)[0]
-    headline(access_table(today, osm_only), "today's OpenStreetMap stops alone (source osm)")
+    osm_access = access_table(today, osm_only)
+    headline(osm_access, "today's OpenStreetMap stops alone (source osm)")
+else:
+    osm_access = access
 
 print("\nBy zone, residents beyond 10 minutes (all sources):")
 show = access[access.zone != "total"].pivot(
     index="zone", columns="stop_definition", values=["residents_beyond_10_min", "pct_beyond_10_min"]
 )
 print(show.round(1).to_string())
+
+# 7b. Sensitivity figures the team leader asked for after the audit (docs/audit.md, findings 24,
+#     26 and 27). Printed and saved to access_sensitivity.csv; they change neither
+#     population_cells.parquet nor access_by_zone.csv.
+#     (a) the headline without Gueznaia: the other six zones, as shares of their own residents;
+#     (b) the same walk times under a second population pattern, population_even: each zone's
+#         HCP total spread evenly over its cells that have grid residents (ghs_population > 0)
+#         and are not on industrial land. An upper bound, not an estimate;
+#     (c) residents beyond 10 min by straight line x a detour ratio measured on the network (the
+#         resident-weighted median of network / straight-line distance outside Gueznaia), next
+#         to the walking-network figure, per zone, with each zone's own measured ratio;
+#     (d) the headline on today's OpenStreetMap stops alone (source osm).
+EXCLUDED_ZONE = "Gueznaia"  # the zone the audit asks to leave out (finding 24)
+if EXCLUDED_ZONE not in zone_names:
+    raise SystemExit(f"Sensitivity: zone {EXCLUDED_ZONE} is not in hcp_zones.parquet")
+sensitivity = []
+
+
+def add_row(case, definition, threshold, beyond, base, note=""):
+    sensitivity.append(
+        {
+            "case": case,
+            "stop_definition": definition,
+            "threshold_min": threshold,
+            "residents_beyond": beyond,
+            "pct_beyond": 100 * beyond / base,
+            "note": note,
+        }
+    )
+
+
+def weighted_median(values: np.ndarray, weights: np.ndarray) -> float:
+    order = np.argsort(values)
+    cum = np.cumsum(weights[order])
+    return float(values[order][np.searchsorted(cum, cum[-1] / 2)])
+
+
+# population_even: built from columns already saved by 03_population_grid.py.
+even_cells = (cells.ghs_population > 0) & ~cells.on_industrial_land
+even_count = even_cells.groupby(cells.zone).transform("sum")
+population_even = np.where(even_cells, cells.zone.map(hcp_population) / even_count, 0.0)
+if abs(population_even.sum() - hcp_population.sum()) > TOLERANCE:
+    raise SystemExit(
+        f"population_even holds {population_even.sum():,.0f} residents, HCP {hcp_population.sum():,.0f}"
+    )
+outside = (cells.zone != EXCLUDED_ZONE).to_numpy()
+for definition, column in DEFINITIONS.items():
+    walk_min = cells[column].to_numpy()
+    if np.isnan(walk_min[population_even > 0]).any():
+        raise SystemExit(
+            f"population_even puts residents in a cell with no walking time ({definition})"
+        )
+    for t in THRESHOLDS_MIN:
+        beyond = walk_min > t
+        row = access[(access.zone == "total") & (access.stop_definition == definition)].iloc[0]
+        add_row(
+            "headline",
+            definition,
+            t,
+            row[f"residents_beyond_{t}_min"],
+            row.residents,
+            "all sources of the 2030 stop table, GHS-POP pattern",
+        )
+        add_row(
+            "without_" + EXCLUDED_ZONE.lower(),
+            definition,
+            t,
+            cells.population[beyond & outside].sum(),
+            cells.population[outside].sum(),
+            f"the six zones other than {EXCLUDED_ZONE}, share of their own residents",
+        )
+        add_row(
+            "population_even",
+            definition,
+            t,
+            population_even[beyond].sum(),
+            population_even.sum(),
+            "upper bound: each zone's HCP total spread evenly over its inhabited, "
+            "non-industrial cells; same walk times",
+        )
+        osm_row = osm_access[
+            (osm_access.zone == "total") & (osm_access.stop_definition == definition)
+        ]
+        osm_row = osm_row.iloc[0]
+        add_row(
+            "osm_stops_only",
+            definition,
+            t,
+            osm_row[f"residents_beyond_{t}_min"],
+            osm_row.residents,
+            "today's OpenStreetMap stops alone (source osm)",
+        )
+
+# (c) straight line x a ratio measured on the network, against the walking network, per zone.
+population = cells.population.to_numpy()
+zone_of = cells.zone.to_numpy()
+measured_ratio = {}
+for definition, column in DEFINITIONS.items():
+    straight, network = cell_stop_check[definition]
+    ratio = network / np.maximum(straight, 1)
+    usable = ~cannot_reach & has_residents & np.isfinite(ratio)
+    ref = usable & outside
+    measured_ratio[definition] = weighted_median(ratio[ref], population[ref])
+    line_min = straight * measured_ratio[definition] / m_per_min
+    print(
+        f"\nStraight line x measured ratio, stops '{definition}': resident-weighted median of "
+        f"network / straight-line distance outside {EXCLUDED_ZONE} = {measured_ratio[definition]:.2f}"
+    )
+    print(f"  {'zone':<15}{'ratio':>7}{'network':>11}{'straight':>11}  (residents beyond 10 min)")
+    for zone in [*zone_names, "total"]:
+        in_zone = np.ones(len(cells), bool) if zone == "total" else zone_of == zone
+        u = usable & in_zone
+        zone_ratio = weighted_median(ratio[u], population[u])
+        base = population[in_zone].sum()
+        by_network = population[in_zone & (cells[column].to_numpy() > 10)].sum()
+        by_line = population[in_zone & (line_min > 10)].sum()
+        print(f"  {zone:<15}{zone_ratio:>7.2f}{by_network:>11,.0f}{by_line:>11,.0f}")
+        add_row(
+            f"network_walk | {zone}",
+            definition,
+            10,
+            by_network,
+            base,
+            f"walking network; measured ratio in this zone {zone_ratio:.2f}",
+        )
+        add_row(
+            f"straight_line_x_measured_ratio | {zone}",
+            definition,
+            10,
+            by_line,
+            base,
+            f"straight line x {measured_ratio[definition]:.2f} (resident-weighted median "
+            f"outside {EXCLUDED_ZONE}); measured ratio in this zone {zone_ratio:.2f}",
+        )
+
+sensitivity = pd.DataFrame(sensitivity)
+print("\nSensitivity of the headline (access_sensitivity.csv):")
+main_cases = sensitivity[~sensitivity.case.str.contains(r"\|")]
+print(
+    main_cases.pivot_table(
+        index=["case", "threshold_min"], columns="stop_definition", values="pct_beyond"
+    )
+    .round(1)
+    .to_string()
+)
+for case in ["without_" + EXCLUDED_ZONE.lower(), "population_even"]:
+    for definition in DEFINITIONS:
+        r = main_cases[
+            (main_cases.case == case)
+            & (main_cases.stop_definition == definition)
+            & (main_cases.threshold_min == 10)
+        ].iloc[0]
+        print(
+            f"  {case}, stops '{definition}': {r.residents_beyond:,.0f} residents "
+            f"({r.pct_beyond:.1f}%) beyond 10 min"
+        )
+sensitivity.to_csv(PROCESSED / "access_sensitivity.csv", index=False, encoding="utf-8")
 
 # 8. Figure: the walking time of each cell, for both definitions, and the share per zone.
 cells_m = cells.to_crs(METRIC)

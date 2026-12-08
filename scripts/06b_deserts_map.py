@@ -1,6 +1,7 @@
 """Map of the transport deserts, and the 5 desert hexagons to check on satellite imagery.
 
 Reads   data/processed/hexagons.parquet     with cluster and is_desert (06_deserts.py)
+        data/processed/desert_centres.parquet  desert_id and hex_ids of each desert group
         data/processed/bus_lines.parquet    today's bus lines (OpenStreetMap)
         data/processed/bus_stops.parquet    today's bus stops (OpenStreetMap)
         data/processed/zones.parquet        the 7 zones
@@ -21,6 +22,7 @@ import re
 
 import geopandas as gpd
 import h3
+import matplotlib
 import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 import numpy as np
@@ -32,6 +34,8 @@ from common import FIGURES, PROCESSED, ROOT, load_config
 
 tangier = load_config()
 sources = load_config("sources")
+assumptions = load_config("assumptions")
+MIN_CLUSTERED = assumptions["cluster_min_population"]["values"][0]
 METRIC = tangier["crs"]["metric"]
 STORAGE = tangier["crs"]["storage"]
 DOCS = ROOT / "docs"
@@ -41,13 +45,14 @@ N_CHECK = 5  # ticket 09, step 2: the 5 desert hexagons with the most residents
 SLIDE_INCHES = (13.33, 7.5)  # 16:9
 DPI = 200
 MIN_FONT_PT = 8  # smallest text on the figure (the credit line)
-MIN_GREY_GAP_DESERT = 0.25  # desert fill vs every other fill, lightness 0..1, grey print
-MIN_GREY_GAP_OTHER = 0.05  # between two other clusters
-MIN_CVD_DELTA_E_DESERT = 25  # desert fill vs every other fill, as a colour-blind reader sees them
+MIN_GREY_GAP_DESERT = 0.25  # desert outline vs every cluster fill, lightness 0..1, grey print
+MIN_GREY_GAP_OTHER = 0.05  # between two cluster fills
+MIN_CVD_DELTA_E_DESERT = 25  # desert outline vs every cluster fill, as a colour-blind reader sees
+MIN_CVD_DELTA_E_OTHER = 10  # between two cluster fills, as a colour-blind reader sees them
 MARGIN_M = 600  # empty border around the zones on the map
 LINE_BAND_M = 1000  # bus lines are drawn this far outside the zones (the download band of 02)
-DESERT_FILL = "#b3400f"
-CLUSTER_BLUES = (0.14, 0.45)  # part of matplotlib's Blues scale used for the other clusters
+DESERT_EDGE = "#3d0c00"  # outline and hatch of the desert hexagons, drawn over the clusters
+CLUSTER_SCALE = (0.2, 0.6)  # part of matplotlib's YlGnBu scale used for the clusters
 CHECK_IMAGERY_ZOOM = 16  # shows about one hexagon (about 0.9 km across) per screen
 
 problems = []
@@ -75,19 +80,35 @@ if hexes.hex_id.duplicated().any():
     fail("hexagons.parquet repeats a hex_id")
 clustered = hexes[hexes.cluster.notna()]
 no_residents = hexes[hexes.cluster.isna()]
-if (hexes.is_desert & hexes.cluster.isna()).any():
-    fail("a hexagon is a desert but has no cluster")
-desert_clusters = sorted(hexes.loc[hexes.is_desert, "cluster"].unique())
-if len(desert_clusters) != 1:
-    fail(f"is_desert must name exactly one cluster, found {desert_clusters}")
-desert_cluster = int(desert_clusters[0])
 if not (hexes.loc[hexes.is_desert, "population"] > 0).all():
     fail("a desert hexagon has no residents")
+
+# Deserts are the hexagons with is_desert true (the written rule of 06_deserts.py). The k-means
+# clusters only describe neighbourhood types; no cluster is a desert. hexagons.parquet does not
+# carry desert_id, so the group of each desert hexagon is read from desert_centres.parquet.
+if not (PROCESSED / "desert_centres.parquet").exists():
+    fail("data/processed/desert_centres.parquet is missing. Run 06_deserts.py first.")
+centres = gpd.read_parquet(PROCESSED / "desert_centres.parquet")
+desert_of = {h: int(r.desert_id) for r in centres.itertuples() for h in r.hex_ids}
+hexes["desert_id"] = hexes.hex_id.map(desert_of).astype("Int64")
+if set(desert_of) != set(hexes.loc[hexes.is_desert, "hex_id"]):
+    fail(
+        "desert_centres.parquet and hexagons.is_desert do not name the same hexagons. "
+        "Run 06_deserts.py again."
+    )
+n_groups = len(centres)
 print(
-    f"Hexagons: {len(hexes)}; with a cluster {len(clustered)}; without residents "
-    f"{len(no_residents)}; desert cluster = {desert_cluster} "
-    f"({int(hexes.is_desert.sum())} hexagons, {hexes.loc[hexes.is_desert, 'population'].sum():,.0f} "
-    f"residents)"
+    f"Hexagons: {len(hexes)}; with a cluster {len(clustered)}; not clustered (under "
+    f"{MIN_CLUSTERED:g} resident) "
+    f"{len(no_residents)}; desert groups (written rule) {n_groups}: "
+    f"{int(hexes.is_desert.sum())} hexagons, "
+    f"{hexes.loc[hexes.is_desert, 'population'].sum():,.0f} residents"
+)
+print(
+    "Desert hexagons per cluster (description only): "
+    + ", ".join(
+        f"{int(c)}: {n}" for c, n in hexes[hexes.is_desert].groupby("cluster").size().items()
+    )
 )
 
 # Clusters, from the shortest to the longest resident-weighted mean walk.
@@ -102,17 +123,11 @@ profile = (
 )
 profile["walk_min"] = profile.minutes_x_people / profile.residents
 profile = profile.sort_values("walk_min")
-longest = int(profile.walk_min.idxmax())
 print(
     "Resident-weighted mean walk per cluster (min): "
     + ", ".join(f"{int(c)}: {w:.1f}" for c, w in profile.walk_min.items())
 )
-if longest != desert_cluster:
-    print(
-        f"WARNING: the desert cluster ({desert_cluster}) is not the one with the longest mean "
-        f"walk ({longest}). The rule that names it is in 06_deserts.py; check it before merging."
-    )
-others = [int(c) for c in profile.index if int(c) != desert_cluster]
+cluster_ids = [int(c) for c in profile.index]
 
 # ---------------------------------------------------------------- 2. the 5 hexagons to check
 desert_hexes = hexes[hexes.is_desert]
@@ -195,31 +210,42 @@ def as_seen(rgb, kind):
     return linear_to_srgb(np.array(COLOUR_BLIND[kind]) @ srgb_to_linear(rgb[:3]))
 
 
-blues = plt.get_cmap("Blues")(np.linspace(*CLUSTER_BLUES, max(len(others), 1)))
-fills = {desert_cluster: to_rgb(DESERT_FILL)}
-for cluster, colour in zip(others, blues, strict=False):
+blues = plt.get_cmap("YlGnBu")(np.linspace(*CLUSTER_SCALE, max(len(cluster_ids), 1)))
+fills = {}
+for cluster, colour in zip(cluster_ids, blues, strict=False):
     fills[cluster] = tuple(colour[:3])
+desert_rgb = to_rgb(DESERT_EDGE)
 
-grey_gaps, cvd_gaps = [], []
-for a, b in itertools.combinations(sorted(fills), 2):
-    gap = abs(lightness(fills[a]) - lightness(fills[b]))
-    limit = MIN_GREY_GAP_DESERT if desert_cluster in (a, b) else MIN_GREY_GAP_OTHER
-    grey_gaps.append((gap, limit, a, b))
-    if desert_cluster in (a, b):
-        for kind in COLOUR_BLIND:
-            seen_a, seen_b = to_lab(as_seen(fills[a], kind)), to_lab(as_seen(fills[b], kind))
-            cvd_gaps.append((float(np.linalg.norm(seen_a - seen_b)), kind, a, b))
-worst_desert_grey = min(g[0] for g in grey_gaps if desert_cluster in (g[2], g[3]))
-worst_other_grey = min((g[0] for g in grey_gaps if desert_cluster not in (g[2], g[3])), default=1.0)
-worst_cvd = min(cvd_gaps, key=lambda g: g[0])
+# The desert outline and hatch, drawn on top, must stand apart from every cluster fill; the
+# cluster fills must stand apart from one another.
+grey_desert = [abs(lightness(desert_rgb) - lightness(f)) for f in fills.values()]
+grey_other = [
+    abs(lightness(fills[a]) - lightness(fills[b]))
+    for a, b in itertools.combinations(sorted(fills), 2)
+]
+cvd_desert, cvd_other = [], []
+for kind in COLOUR_BLIND:
+    seen_desert = to_lab(as_seen(desert_rgb, kind))
+    for fill in fills.values():
+        seen = to_lab(as_seen(fill, kind))
+        cvd_desert.append((float(np.linalg.norm(seen_desert - seen)), kind))
+    for a, b in itertools.combinations(sorted(fills), 2):
+        seen_a, seen_b = to_lab(as_seen(fills[a], kind)), to_lab(as_seen(fills[b], kind))
+        cvd_other.append((float(np.linalg.norm(seen_a - seen_b)), kind))
+worst_desert_grey = min(grey_desert)
+worst_other_grey = min(grey_other, default=1.0)
+worst_cvd = min(cvd_desert, key=lambda g: g[0])
+worst_cvd_other = min(cvd_other, key=lambda g: g[0], default=(100.0, "none"))
 if worst_desert_grey < MIN_GREY_GAP_DESERT:
     problems.append(
-        f"in grey print the desert colour is too close to another ({worst_desert_grey:.2f})"
+        f"in grey print the desert outline is too close to a cluster fill ({worst_desert_grey:.2f})"
     )
 if worst_other_grey < MIN_GREY_GAP_OTHER:
     problems.append(f"in grey print two clusters look alike (lightness gap {worst_other_grey:.2f})")
 if worst_cvd[0] < MIN_CVD_DELTA_E_DESERT:
-    problems.append(f"for a {worst_cvd[1]} reader the desert colour is too close to another")
+    problems.append(f"for a {worst_cvd[1]} reader the desert outline is too close to a fill")
+if worst_cvd_other[0] < MIN_CVD_DELTA_E_OTHER:
+    problems.append(f"for a {worst_cvd_other[1]} reader two cluster fills look alike")
 
 # ---------------------------------------------------------------- 4. the map
 zones_m = zones.to_crs(METRIC)
@@ -245,17 +271,21 @@ ax.set_ylim(y0, y1)
 ax.set_aspect("equal")
 ax.set_axis_off()
 
-# no residents: outline only, so they are not mistaken for a cluster
+# not clustered (under cluster_min_population residents): outline only,
+# so they are not mistaken for a cluster
 hexes_m[hexes_m.cluster.isna()].plot(
     ax=ax, facecolor="none", edgecolor="#b8b8b8", linewidth=0.4, zorder=1
 )
 for cluster, fill in fills.items():
-    part = hexes_m[hexes_m.cluster == cluster]
-    if cluster == desert_cluster:
-        part.plot(ax=ax, facecolor=fill, edgecolor="#2b0d02", hatch="////", linewidth=0.5, zorder=3)
-    else:
-        part.plot(ax=ax, facecolor=fill, edgecolor="white", linewidth=0.5, zorder=2)
+    part = hexes_m[hexes_m.cluster.eq(cluster).fillna(False).astype(bool)]
+    part.plot(ax=ax, facecolor=fill, edgecolor="white", linewidth=0.5, zorder=2)
 zones_m.boundary.plot(ax=ax, color="#555555", linewidth=1.1, linestyle=(0, (5, 2)), zorder=4)
+# desert hexagons on top of the clusters: hatch, and each group's outline over a white halo
+desert_m = hexes_m[hexes_m.is_desert]
+groups_m = desert_m[["desert_id", "geometry"]].dissolve("desert_id")
+desert_m.plot(ax=ax, facecolor="none", edgecolor=DESERT_EDGE, hatch="////", linewidth=0, zorder=3)
+groups_m.boundary.plot(ax=ax, color="white", linewidth=3.4, zorder=3.1)
+groups_m.boundary.plot(ax=ax, color=DESERT_EDGE, linewidth=1.8, zorder=3.2)
 
 halo = [pe.Stroke(linewidth=2.6, foreground="white"), pe.Normal()]
 lines_m.plot(ax=ax, color="white", linewidth=2.2, zorder=5)
@@ -263,8 +293,11 @@ lines_m.plot(ax=ax, color="#111111", linewidth=0.9, zorder=6)
 stops_m.plot(ax=ax, color="#111111", markersize=5, edgecolor="white", linewidth=0.3, zorder=7)
 
 zone_labels = []
+# zone names are placed away from the desert hexagons so they never hide one
+keep_clear = hexes_m[hexes_m.is_desert].union_all().buffer(800)
 for _, zone in zones_m.iterrows():
-    point = zone.geometry.representative_point()
+    free = zone.geometry.difference(keep_clear)
+    point = (free if not free.is_empty else zone.geometry).representative_point()
     label = ax.annotate(
         zone.zone,
         (point.x, point.y),
@@ -279,12 +312,32 @@ for _, zone in zones_m.iterrows():
     )
     zone_labels.append(label)
 
+for desert_id, group in groups_m.iterrows():
+    right = group.geometry.bounds[2]
+    point = group.geometry.representative_point()
+    ax.annotate(
+        f"D{desert_id}",
+        (right, point.y),
+        xytext=(5, 0),
+        textcoords="offset points",
+        ha="left",
+        va="center",
+        fontsize=10,
+        fontweight="bold",
+        color=DESERT_EDGE,
+        zorder=9.5,
+        bbox={"boxstyle": "square,pad=0.18", "facecolor": "white", "edgecolor": DESERT_EDGE},
+    )
+
 check_m = check.to_crs(METRIC)
 for _, row in check_m.iterrows():
     point = row.geometry.centroid
     ax.annotate(
         str(row.number),
         (point.x, point.y),
+        xytext=(-16, -16),
+        textcoords="offset points",
+        arrowprops={"arrowstyle": "-", "color": "black", "linewidth": 1.0},
         ha="center",
         va="center",
         fontsize=10.5,
@@ -355,18 +408,24 @@ ax.text(
 panel = fig.add_axes([0.715, 0.075, 0.275, 0.80])
 panel.set_axis_off()
 handles = []
-desert_row = profile.loc[desert_cluster]
+walk_limit = assumptions["desert_walk_minutes"]["values"][0]
+share_far = assumptions["desert_min_share_far"]["values"][0]
+far_residents = assumptions["desert_min_far_residents"]["values"][0]
 handles.append(
     Patch(
-        facecolor=fills[desert_cluster],
-        edgecolor="#2b0d02",
+        facecolor="white",
+        edgecolor=DESERT_EDGE,
         hatch="////",
-        label=f"Transport desert (cluster {desert_cluster})\n"
-        f"{int(desert_row.hexagons)} hexagons, {desert_row.residents:,.0f} residents,\n"
-        f"mean walk {desert_row.walk_min:.1f} min to a stop",
+        linewidth=1.8,
+        label=f"Transport desert, groups D1 to D{n_groups}:\n"
+        f"{int(hexes.is_desert.sum())} hexagons, "
+        f"{hexes.loc[hexes.is_desert, 'population'].sum():,.0f} residents.\n"
+        f"Rule: at least {share_far:.0%} of a hexagon's residents\n"
+        f"walk over {walk_limit:g} min to a 2030 stop; joined\n"
+        f"hexagons with {far_residents:,.0f}+ such residents",
     )
 )
-for cluster in others:
+for cluster in cluster_ids:
     row = profile.loc[cluster]
     handles.append(
         Patch(
@@ -378,7 +437,9 @@ for cluster in others:
     )
 handles += [
     Patch(
-        facecolor="none", edgecolor="#b8b8b8", label=f"No residents ({len(no_residents)} hexagons)"
+        facecolor="none",
+        edgecolor="#b8b8b8",
+        label=f"Not clustered: under {MIN_CLUSTERED:g} resident\n({len(no_residents)} hexagons)",
     ),
     Line2D([0], [0], color="#111111", linewidth=1.2, label="Bus line today (OpenStreetMap)"),
     Line2D(
@@ -413,14 +474,15 @@ legend = panel.legend(
     borderaxespad=0,
 )
 legend.set_title(
-    "Neighbourhood hexagons (H3, 0.7 km²),\ngrouped by k-means",
+    "Neighbourhood types (H3 hexagons, 0.7 km²),\nk-means on five features, a description",
     prop={"size": 10, "weight": "bold"},
 )
 legend._legend_box.align = "left"
 panel.text(
     0.0,
     0.0,
-    "The 2029 rapid-bus line is not drawn.\nLines shown are today's network.\n"
+    "Lines and stops shown are today's network;\nthe 2029 rapid-bus line is not drawn.\n"
+    "The desert rule uses the 2030 stops.\n"
     "Residents: HCP 2024 totals spread over\nthe grid by the GHSL 2020 pattern.",
     fontsize=9,
     va="bottom",
@@ -441,7 +503,8 @@ fig.text(
 fig.text(
     0.012,
     0.912,
-    "Hatched hexagons form the transport-desert group; the numbers mark the 5 checked on imagery",
+    "Hatched and outlined: transport-desert groups (written rule). Colours: neighbourhood types. "
+    "Numbers 1 to 5: hexagons checked on imagery",
     fontsize=12,
     va="center",
     ha="left",
@@ -460,7 +523,11 @@ credit_text = fig.text(
 )
 FIGURES.mkdir(parents=True, exist_ok=True)
 figure_path = FIGURES / "deserts_map.png"
-fig.savefig(figure_path, dpi=DPI, metadata={"Software": "scripts/06b_deserts_map.py"})
+fig.savefig(
+    figure_path,
+    dpi=DPI,
+    metadata={"Software": f"Matplotlib {matplotlib.__version__}, scripts/06b_deserts_map.py"},
+)
 
 # readability on a slide, measured on the figure that was just drawn
 texts = [t for t in fig.findobj(plt.Text) if t.get_text().strip()]
@@ -489,13 +556,15 @@ print(
 )
 print("  credits name: OpenStreetMap, GHSL, HCP")
 print(
-    f"  grey print: desert vs others, smallest lightness gap {worst_desert_grey:.2f} "
-    f"(needs {MIN_GREY_GAP_DESERT}); between the other clusters {worst_other_grey:.2f} "
-    f"(needs {MIN_GREY_GAP_OTHER})"
+    f"  grey print: desert outline vs cluster fills, smallest lightness gap "
+    f"{worst_desert_grey:.2f} (needs {MIN_GREY_GAP_DESERT}); between cluster fills "
+    f"{worst_other_grey:.2f} (needs {MIN_GREY_GAP_OTHER})"
 )
 print(
-    f"  colour-blind: smallest colour distance, desert vs another cluster, "
-    f"{worst_cvd[0]:.0f} ({worst_cvd[1]}; needs {MIN_CVD_DELTA_E_DESERT}); the desert also has a hatch"
+    f"  colour-blind: smallest colour distance, desert outline vs a cluster fill "
+    f"{worst_cvd[0]:.0f} ({worst_cvd[1]}; needs {MIN_CVD_DELTA_E_DESERT}); between cluster "
+    f"fills {worst_cvd_other[0]:.0f} ({worst_cvd_other[1]}; needs {MIN_CVD_DELTA_E_OTHER}); "
+    f"the deserts also carry a hatch"
 )
 
 # ---------------------------------------------------------------- 5. the satellite-check page
@@ -550,7 +619,9 @@ rows_facts, rows_links, rows_read, rows_compare = [], [], [], []
 for _, r in check.iterrows():
     here = f"{r.lat:.5f},{r.lon:.5f}"
     rows_facts.append(
-        f"| {r.number} | `{r.hex_id}` | {r.zone} | {r.lat:.5f}, {r.lon:.5f} | {r.population:,.0f} |"
+        f"| {r.number} | `{r.hex_id}` | D{r.desert_id} | {r.zone} | {r.lat:.5f}, {r.lon:.5f} "
+        f"| {r.population:,.0f} "
+        f"| [satellite](https://www.google.com/maps/@{here},{CHECK_IMAGERY_ZOOM}z/data=!3m1!1e3) |"
     )
     rows_links.append(
         f"| {r.number} "
@@ -573,15 +644,15 @@ Written by `scripts/06b_deserts_map.py` from `data/processed/hexagons.parquet`; 
 the hexagons and writes everything except the reading, which a person types in the last table.
 Re-running the script keeps the reading as long as the same 5 hexagons come out.
 
-**Rule (ticket 09, step 2):** the 5 desert hexagons (`is_desert`) with the most residents; ties
-are broken by hex_id. Limit to name in the report: these are the *largest* desert hexagons, the
-likeliest to be built up. A pass here shows that the label is not an artefact in the clearest
+**Rule (ticket 09, step 2):** the 5 desert hexagons (`is_desert`, the written rule of
+`06_deserts.py`) with the most residents, whatever their desert group; ties are broken by hex_id. Limit to name in the report: these are
+the *largest* desert hexagons, the likeliest to be built up. A pass here shows that the label is not an artefact in the clearest
 cases. It does not show that every desert hexagon is built-up housing.
 
 ## The 5 hexagons
 
-| # | Hexagon (H3, resolution 8) | Zone | Centre (latitude, longitude) | Residents (2024) |
-|---|---|---|---|---|
+| # | Hexagon (H3, resolution 8) | Desert group | Zone | Centre (latitude, longitude) | Residents (2024) | Imagery |
+|---|---|---|---|---|---|---|
 {chr(10).join(rows_facts)}
 
 Residents are HCP 2024 totals spread over the grid by the GHSL 2020 pattern, so a hexagon the
@@ -610,7 +681,8 @@ the bottom of the map.
 - **Verdict:** `real desert` (built-up housing and no bus stop in view), `not a desert`, or `unclear`
   with a few words why.
 - **Read by:** name, date, imagery source and the date of the image. A reading made by an AI agent
-  must say so and does not replace a teammate's.
+  must be labelled "read by an AI agent on <date>, to be redone by a teammate" and does not
+  replace a teammate's.
 
 Merge test: at least 4 of the 5 are `yes` for built-up housing and `no` for bus stop in view.
 

@@ -430,7 +430,7 @@ centres = gpd.GeoDataFrame(
         "residents": groups.residents.to_numpy(dtype="float64"),
         "residents_far": groups.residents_far.to_numpy(dtype="float64"),
         "hexagons": groups.hexagons.to_numpy(dtype="int64"),
-        "hex_ids": [hex_lists[d] for d in groups.index],
+        "hex_ids": pd.Series([hex_lists[d] for d in groups.index], dtype=object),
         "zone": pd.array([group_zone[d] for d in groups.index], dtype="string"),
     },
     geometry=gpd.points_from_xy(sx, sy),
@@ -453,10 +453,15 @@ for r in centres.itertuples():
     )
 
 # A hexagon's via-point: the resident-weighted centre of its cells, snapped.
-hex_far = desert_cells[desert_cells.far].groupby("hex_id").population.sum()
-hex_cx = (desert_cells.x * desert_cells.population).groupby(desert_cells.hex_id).sum()
-hex_cy = (desert_cells.y * desert_cells.population).groupby(desert_cells.hex_id).sum()
-hex_pop = desert_cells.groupby("hex_id").population.sum()
+hex_sums = (
+    desert_cells.assign(
+        wx=desert_cells.x * desert_cells.population,
+        wy=desert_cells.y * desert_cells.population,
+        far_population=desert_cells.population.where(desert_cells.far, 0.0),
+    )
+    .groupby("hex_id")[["wx", "wy", "population", "far_population"]]
+    .sum()
+)
 desert_hex = hexagons.loc[hexagons.is_desert, ["hex_id", "desert_id", "population"]].copy()
 desert_hex["desert_id"] = desert_hex.desert_id.astype("int64")
 ranked = desert_hex.sort_values(
@@ -464,9 +469,10 @@ ranked = desert_hex.sort_values(
 )
 ranked = ranked.groupby("desert_id").head(VIA_HEXAGONS).copy()
 ranked["rank"] = ranked.groupby("desert_id").cumcount() + 1
+ranked_sums = hex_sums.reindex(ranked.hex_id.to_numpy()).astype("float64")
 hx, hy, hmoved = snap(
-    (ranked.hex_id.map(hex_cx) / ranked.hex_id.map(hex_pop)).to_numpy(),
-    (ranked.hex_id.map(hex_cy) / ranked.hex_id.map(hex_pop)).to_numpy(),
+    (ranked_sums.wx / ranked_sums.population).to_numpy(dtype="float64"),
+    (ranked_sums.wy / ranked_sums.population).to_numpy(dtype="float64"),
 )
 VIA_COLUMNS = ["via_id", "desert_id", "kind", "rank", "hex_id", "residents", "residents_far"]
 via = pd.DataFrame(
@@ -479,7 +485,7 @@ via = pd.DataFrame(
             [centres.residents.to_numpy(), ranked.population.to_numpy()]
         ).astype("float64"),
         "residents_far": np.concatenate(
-            [centres.residents_far.to_numpy(), ranked.hex_id.map(hex_far).fillna(0.0).to_numpy()]
+            [centres.residents_far.to_numpy(), ranked_sums.far_population.to_numpy()]
         ).astype("float64"),
         "moved_m": np.concatenate([centres.moved_m.to_numpy(), hmoved]),
         "x": np.concatenate([centres.geometry.x.to_numpy(), hx]),

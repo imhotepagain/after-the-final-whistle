@@ -1,0 +1,26 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage{fontspec}
+\usepackage{graphicx,booktabs,tabularx,array,xcolor,tikz,pgfplots,caption,enumitem,titlesec,microtype}
+\usepackage[hidelinks]{hyperref}
+\pgfplotsset{compat=1.17}
+\usetikzlibrary{positioning,arrows.meta}
+\definecolor{navy}{HTML}{14213D}\definecolor{burnt}{HTML}{C8601E}
+\titleformat{\section}{\large\bfseries\color{navy}}{\thesection}{0.6em}{}[{\color{burnt}\titlerule[0.6pt]}]
+\titleformat{\subsection}{\normalsize\bfseries\color{navy}}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.2ex}{0.8ex}\titlespacing*{\subsection}{0pt}{1ex}{0.4ex}
+\captionsetup{font=small,labelfont={bf,color=navy}}
+\setlist{nosep,leftmargin=1.4em}\sloppy
+\setlength{\parskip}{0.35ex}\setlength{\parindent}{0pt}
+\setlength{\textfloatsep}{8pt}\setlength{\floatsep}{6pt}
+\begin{document}
+\begin{center}
+{\color{navy}\rule{\linewidth}{1.2pt}}\\[4pt]
+{\LARGE\bfseries\color{navy} After the Final Whistle}\\[4pt]
+{\large\itshape Who in Tangier lives far from a formal bus stop, and could World Cup 2030 shuttle routes be kept as everyday lines for them?}\\[6pt]
+{\bfseries\color{burnt} Team vastech}\quad\textbullet\quad Datathon Data-Territoires 2026 (HCP)\quad\textbullet\quad 8 December 2026\\[2pt] \small Theme \emph{Urbanisation, habitat et mobilité}\\[2pt]
+\small Final report. Repository: \url{https://github.com/imhotepagain/after-the-final-whistle}\\[2pt]
+{\color{navy}\rule{\linewidth}{1.2pt}}
+\end{center}
+\input{body}
+\end{document}

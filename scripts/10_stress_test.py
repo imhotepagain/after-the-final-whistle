@@ -1122,26 +1122,29 @@ for case in CASES:
                 key = cd.programme_key(level, shf, cap, H)
                 if key not in seen:
                     seen.add(key)
-                    JOBS.append((cd, level, shf, cap, H))
+                    JOBS.append((cd, level, shf, cap, H, None))
 
 
 def _solve_job(i):
-    cd, level, shf, cap, H = JOBS[i]
-    cd.solve(level, shf, cap, H)
+    cd, level, shf, cap, H, fans_cap = JOBS[i]
+    cd.solve(level, shf, cap, H, fans_cap)
     return i, cd.last_key, cd._solved[cd.last_key]
 
 
-order = sorted(range(len(JOBS)), key=lambda i: JOBS[i][1] != "run_b")
-n_workers = max(1, min(len(JOBS), (os.cpu_count() or 2) - 1))
-print(f"  {len(JOBS)} distinct programmes, on {n_workers} cores", flush=True)
-with multiprocessing.get_context("fork").Pool(n_workers) as pool:
-    for n_job, (i, key, value) in enumerate(pool.imap_unordered(_solve_job, order), start=1):
-        JOBS[i][0]._solved[key] = value
-        if n_job % 100 == 0:
-            print(
-                f"  {n_job}/{len(JOBS)} programmes solved ({time.time() - t_solve:.0f} s)",
-                flush=True,
-            )
+def run_jobs(first=None):
+    """Solve the programmes of JOBS on all cores and store the answers in their cases."""
+    order = sorted(range(len(JOBS)), key=lambda i: JOBS[i][1] != first)
+    n_workers = max(1, min(len(JOBS), (os.cpu_count() or 2) - 1))
+    print(f"  {len(JOBS)} distinct programmes, on {n_workers} cores", flush=True)
+    with multiprocessing.get_context("fork").Pool(n_workers) as pool:
+        for n_job, (i, key, value) in enumerate(pool.imap_unordered(_solve_job, order), start=1):
+            JOBS[i][0]._solved[key] = value
+            if n_job % 100 == 0:
+                print(f"  {n_job}/{len(JOBS)} programmes solved ({time.time() - t_solve:.0f} s)",
+                      flush=True)  # fmt: skip
+
+
+run_jobs(first="run_b")
 for n_done, case in enumerate(CASES, start=1):
     cd = prefetched[case["case_id"]]
     case_info[cd.id] = cd
@@ -1327,6 +1330,19 @@ print("The trade-off curve", flush=True)
 slack_max = max(values_of("fleet_slack_share"))
 CURVE_CASES = [HEAD_CASE, f"fleet_slack_share={slack_max}"]
 curve = {}
+JOBS = []  # the programmes of the curve, solved on all cores before the serial loop below
+for case_id in CURVE_CASES:
+    if case_id not in case_info:
+        continue
+    cd = case_info[case_id]
+    for H in HORIZONS:
+        L, shf = cd.figures(H)
+        for cap in CAPS:
+            allowed = shf[cd.limits(shf, cap) > 0]
+            f_max = float(allowed.groupby("pickup")["f"].max().sum())
+            for k in range(TRADEOFF_STEPS + 1):
+                JOBS.append((cd, "run_a", shf, cap, H, f_max * k / TRADEOFF_STEPS + 1e-6))
+run_jobs()
 for case_id in CURVE_CASES:
     if case_id not in case_info:
         continue
@@ -1921,6 +1937,42 @@ head_rob = robustness[(robustness["run"] == "run_a") & (robustness["case_id"] ==
 for r in head_rob.itertuples():
     print(f"  Run A, cap {r.detour_cap_minutes:g} min, horizon {r.horizon_days:g} days: same pick in "
           f"{r.cases_same_pick} of {r.cases} cases; changed by: {r.changed_by or 'none'}")  # fmt: skip
+
+# ================================================================ final shape of the four tables
+# The contract's columns, one column per setting (ruling A) and nothing else: the columns that
+# only served the script's own tests are dropped; the headline sentence of each Run A row of the
+# headline case is added to chosen_sets.csv.
+chosen_file = pd.read_csv(PROCESSED / "chosen_sets.csv", encoding="utf-8")
+by_case = chosen_file.drop_duplicates("case_id")[["case_id", *SETTING_COLUMNS]]
+sentence = {
+    (cap, float(H)): text for (cap, H), text in zip(product(CAPS, HORIZONS), headlines, strict=True)
+}
+is_headline = (chosen_file["run"] == "run_a") & (chosen_file["case_id"] == HEAD_CASE)
+chosen_file["headline_sentence"] = [
+    sentence.get((float(c), float(h)), "") if ok else ""
+    for c, h, ok in zip(
+        chosen_file["detour_cap_minutes"], chosen_file["horizon_days"], is_headline, strict=True
+    )
+]
+drop_from = {
+    "chosen_sets": [
+        "residents_minutes_saved_gross", "residents_minutes_lost_longer_journeys", "n_detours",
+        "fleet_limit_programme", "slack_changes_per_line", "slack_detour_cap",
+    ],
+    "run_a_vs_run_b": ["passengers_minutes_lost", "run_a_minus_direct_plus_lines"],
+    "route_robustness": ["pick", "headline_pick"],
+    "route_evaluation": ["in_candidate_set", "passes_route_limits"],
+}  # fmt: skip
+chosen_file.drop(columns=drop_from["chosen_sets"]).to_csv(
+    PROCESSED / "chosen_sets.csv", index=False, encoding="utf-8"
+)
+for table in ("run_a_vs_run_b", "route_robustness", "route_evaluation"):
+    frame = pd.read_csv(PROCESSED / f"{table}.csv", encoding="utf-8")
+    frame = frame.drop(columns=drop_from[table])
+    if "case_id" in frame.columns:
+        frame = frame.merge(by_case, on="case_id", how="left", validate="many_to_one")
+    frame.to_csv(PROCESSED / f"{table}.csv", index=False, encoding="utf-8")
+print("  the four tables written in their final shape (settings as columns, no helper columns)")
 
 if failures:
     raise SystemExit(f"STOP: {len(failures)} merge test(s) failed: {failures}")

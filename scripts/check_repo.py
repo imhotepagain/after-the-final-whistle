@@ -19,7 +19,6 @@ DATA_FILES_ALLOWED = {
     "data/processed/.gitkeep",
     "data/raw/hcp/rgph2024_zones.csv",
     "data/raw/hcp/rgph2014_zones.csv",
-    "data/raw/trackbest_lines.csv",
 }
 
 problems = []

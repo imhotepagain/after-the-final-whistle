@@ -674,6 +674,24 @@ bad = [
 ]
 if bad:
     stop(f"extensions or reroutes point to a line that is not on the map: {bad[:5]}")
+old_stops = {
+    int(r.osm_route_id): {s for s in r.stop_ids}
+    for r in lines.itertuples()
+    if r.stop_ids is not None
+}
+kept_stops = route_stops.groupby("route_id")["existing_stop_id"].agg(lambda s: set(s.dropna()))
+extensions = scored[scored["type"] == "extension"]
+dropping = [
+    r.route_id
+    for r in extensions.itertuples()
+    if old_stops.get(int(r.existing_route_id), set()) - kept_stops.get(r.route_id, set())
+]
+print(
+    f"  Extensions that leave out a stop of the line they extend: {len(dropping)} of "
+    f"{len(extensions)}. The extended line is ADDED to today's network and the old line stays "
+    "in this script, so no square loses a stop here (LIMIT: if an extension replaced its line, "
+    "squares near a left-out stop could lose time)."
+)
 CANDIDATE_NODES = np.unique(route_stops["node"])
 candidate_pos = {node: i for i, node in enumerate(CANDIDATE_NODES)}
 print(
@@ -823,32 +841,39 @@ for row in urban.itertuples():
 measured = pd.DataFrame(uptake_rows)
 for row in measured.itertuples():
     flag = "" if 0 <= row.ratio <= 1 else "  <-- outside 0 to 1, flagged and kept"
-    used = "" if row.status != "fragment" else "  (NOT used: mapped as a fragment)"
+    used = "" if row.status != "fragment" else "  (mapped as a fragment: kept, ruling D.4)"
     print(
         f"  {row.line:>4}: {row.daily_passengers:>8,.0f} boardings a day, "
         f"{row.residents_near_stops:>9,.0f} residents near its {row.stops_on_map} stops "
         f"({row.status}), uptake {row.ratio:.4f}{flag}{used}"
     )
-# A line mapped as a fragment has too few stops on the map: the residents near them are too few
-# and its ratio too high, so it is left out (the cautious side: uptake would rise with it).
-# Line 19's stops were drawn from the study by ticket 19; it is kept (its ratio is low).
-uptake = measured[measured["status"] != "fragment"].reset_index(drop=True)
+# Ruling D.4: every urban line of the study that is on the map is used, values outside 0 to 1
+# flagged and kept. A line mapped as a fragment is on the map, so it is kept (its few mapped
+# stops make its ratio high; the figure without fragments is printed beside it, not used).
+# Line 19's stops were drawn from the study by ticket 19; it is kept (open question: is a line
+# with stops only 'on the map'? the figure without it is printed beside it, not used).
+uptake = measured.reset_index(drop=True)
 if len(uptake) < 5 or uptake["ratio"].isna().any():
     stop(f"uptake could be measured on {len(uptake)} lines only, or a line has nobody near it")
 levels = np.percentile(uptake["ratio"], UPTAKE_PERCENTILES)
-osm_only = measured[measured["status"] != "stops drawn by ticket 19"]
-literal = np.percentile(osm_only["ratio"], UPTAKE_PERCENTILES)
 left_out = sorted(set(urban["map_line"]) - set(uptake["line"]))
 outside = int((~uptake["ratio"].between(0, 1)).sum())
 print(
-    f"  {len(uptake)} urban lines used; {outside} outside 0 to 1. Not used (no passengers in "
-    f"the study, not on the map, or mapped as a fragment): {left_out}"
+    f"  {len(uptake)} urban lines used ({int((uptake['status'] == 'fragment').sum())} of them "
+    f"mapped as fragments); {outside} outside 0 to 1. Not used (no passengers in the study or "
+    f"not on the map): {left_out}"
 )
-print(
-    "  For comparison, with every urban line drawn in OpenStreetMap (fragments in, line 19 "
-    f"out, {len(osm_only)} lines): low {literal[0]:.4f}, middle {literal[1]:.4f}, "
-    f"high {literal[2]:.4f}. Not used."
-)
+for label, part in [
+    ("without the lines mapped as fragments", measured[measured["status"] != "fragment"]),
+    ("without line 19 (stops drawn by ticket 19)",
+     measured[measured["status"] != "stops drawn by ticket 19"]),
+]:  # fmt: skip
+    if len(part):
+        other = np.percentile(part["ratio"], UPTAKE_PERCENTILES)
+        print(
+            f"  For comparison, {label} ({len(part)} lines): low {other[0]:.4f}, "
+            f"middle {other[1]:.4f}, high {other[2]:.4f}. Not used."
+        )
 print(
     f"  uptake = (monthly boardings / {DAYS_PER_MONTH} / {TRIPS}) / residents near the stops; "
     + ", ".join(
@@ -977,6 +1002,10 @@ for start in range(0, len(scored), BATCH):
                 people = node_residents[close]
                 reach_before = (was @ measure).T @ people / people.sum()
                 reach_after = (now @ measure).T @ people / people.sum()
+                # the land share is a percentage: float rounding can put a full 100 at
+                # 100.00000000000001, which is held at 100 (no result changes)
+                reach_before[0] = min(reach_before[0], 100.0)
+                reach_after[0] = min(reach_after[0], 100.0)
             else:
                 reach_before = reach_after = np.zeros(len(MEASURES))
             if (reach_after < reach_before - 1e-9).any():
@@ -1221,6 +1250,15 @@ print(
     "new section brings, not what the old section loses (LIMIT). OpenStreetMap places are mapped "
     "unevenly between zones, so services stay a reported number, never part of an objective. "
     "For an extension or a reroute, buses and bus-km are those the change adds."
+)
+print(
+    "LIMIT (reroutes): the old line is taken out of the whole network, and the rerouted line, "
+    "like every candidate line (ruling D.8), is only the FIRST bus of a journey, then one change "
+    "onto today's lines. A journey that rode the old line as its second bus loses it, and the "
+    "rerouted line cannot replace it there. Reroute minutes therefore lean negative by "
+    "construction (the cautious side for the project's hypothesis) and are not a finding on their "
+    "own; a second build that let the rerouted line be the second bus gave the opposite sign on "
+    "stand-in data."
 )
 
 names = [*journey_times.columns, *daily.columns, *schema.names, *uptake.columns]

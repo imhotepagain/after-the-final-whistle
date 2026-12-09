@@ -366,7 +366,7 @@ print(
     f"{shorter['route_id'].nunique()} routes in {len(shorter)} rows"
     + (
         f", {sorted(shorter['route_id'].unique())}, at main-road speeds "
-        f"{sorted(shorter['bus_speed_main_road_kmh'].unique())}, the lowest "
+        f"{sorted(float(v) for v in shorter['bus_speed_main_road_kmh'].unique())} km/h, the lowest "
         f"{shorter['raw_extra_km'].min():.2f} km per bus trip"
         if len(shorter)
         else ""

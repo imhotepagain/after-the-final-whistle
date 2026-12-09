@@ -638,6 +638,18 @@ end_snap_m:
     Ticket 10's merge test: a route's two ends lie within 200 m of its A and B. A terminal,
     roundabout or anchor farther than this from a street in bus_road_types is not an allowed end.
 
+stadium_end_snap_m:
+  values: [300]
+  role: fixed
+  unit: metres, the largest distance between the stadium anchor and the street node a bus uses for it
+  basis: >
+    Ruling of the team leader, 9 Dec 2026 00:20, after ticket 10's merge test 4 stopped on the
+    stadium: anc_stadium is 255 m from the nearest street in bus_road_types, over end_snap_m (200 m).
+    The stadium end takes the 300 m anchor-to-street limit that ticket 03 set before any route
+    existed (each anchor within 300 m of a street). It applies to the stadium end only; every other
+    end keeps end_snap_m. Direct shuttles and detours end at the same stadium point, so the limit
+    favours neither.
+
 stop_candidate_spacing_m:
   values: [100]
   role: fixed

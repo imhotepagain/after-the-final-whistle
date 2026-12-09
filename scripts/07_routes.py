@@ -528,7 +528,8 @@ say(f"allowed ends: {len(ends)} of {n_before} candidates ({ends['kind'].value_co
 # A shortlist: within transfer_radius_m of stops of at least transfer_min_lines lines, + pick-ups
 smx, smy = TO_M.transform(stops.geometry.x.to_numpy(), stops.geometry.y.to_numpy())
 stree = cKDTree(np.c_[smx, smy])
-stop_lines = [set(str(s).split(",")) for s in stops["lines"]]
+# a stop with no line (24 mapped stops have lines = "") must not count as a line of its own
+stop_lines = [{x.strip() for x in str(s).split(",") if x.strip()} for s in stops["lines"]]
 a_flag = []
 for x, y in zip(ends["x"], ends["y"], strict=True):
     near = stree.query_ball_point([x, y], TRANSFER_RADIUS_M)
@@ -1193,10 +1194,11 @@ for sg in sig_list:
         path_id = None
         sh_path = None
         if c.type == "everyday":
-            key, _vids, edges = c.parent_sig
-            sh_path = SHUTTLE_PATH.get((key, edges, None)) or SHUTTLE_PATH.get(
-                (key, edges, "uniform")
-            )
+            key, vids, edges = c.parent_sig
+            # the direct path's line belongs to the uniform direct row, a detour's to its own
+            # row: a detour whose via-point lies on the direct path has the same streets, so the
+            # streets alone cannot tell the two apart
+            sh_path = SHUTTLE_PATH.get((key, edges, None if vids else "uniform"))
     ln = lines.iloc[c.existing] if c.existing is not None else None
     name = {
         "shuttle": c.pickup,
@@ -1456,7 +1458,7 @@ test("words: no banned word in a column name", not bad_words, f"{bad_words or 'n
 # 9. Figure and summary
 # ---------------------------------------------------------------------------------------------
 fig, ax = plt.subplots(figsize=(11, 9))
-lines.plot(ax=ax, color="#bbbbbb", linewidth=0.5)
+lines.plot(ax=ax, color="#bbbbbb", linewidth=0.5, label="today's bus lines")
 gpd.GeoSeries([unary_union(list(DESERT_AREA.values()))], crs=METRIC).to_crs(4326).plot(
     ax=ax, color="#f4a582", alpha=0.6
 )
@@ -1477,7 +1479,22 @@ ax.set_title(
     "Candidate lines (up to 80 drawn per type); shaded: desert hexagons; "
     "dots: pick-up points; star: stadium"
 )
-ax.legend(loc="lower left")
+# frame the map on the candidates and the deserts (today's inter-urban lines run far beyond)
+desert_ll = gpd.GeoSeries(list(DESERT_AREA.values()), crs=METRIC).to_crs(4326)
+bx = np.vstack([routes.total_bounds, desert_ll.total_bounds])
+x0, y0, x1, y1 = bx[:, 0].min(), bx[:, 1].min(), bx[:, 2].max(), bx[:, 3].max()
+pad = 0.05 * max(x1 - x0, y1 - y0)
+ax.set_xlim(x0 - pad, x1 + pad)
+ax.set_ylim(y0 - pad, y1 + pad)
+legend = ax.legend(loc="upper left", title="type (candidates in the table)")
+for h in legend.legend_handles:  # the legend shows full colours, the map stays light
+    h.set_alpha(1)
+    h.set_linewidth(2.5)
+ax.annotate(
+    "Sources: road network, roundabouts and bus lines © OpenStreetMap contributors (ODbL); "
+    "desert hexagons from HCP RGPH 2024 and GHSL (CC BY 4.0).",
+    xy=(0, -0.02), xycoords="axes fraction", fontsize=8, va="top",
+)
 ax.set_axis_off()
 FIGURES.mkdir(exist_ok=True)
 fig.savefig(FIGURES / "routes.png", dpi=130, bbox_inches="tight")

@@ -65,6 +65,8 @@ MIN_SPACING_M = float(setting("min_stop_spacing_m"))
 VIA_HEX = setting("via_hexagons_per_desert")  # {"base": 3, "wider": 5}
 CAP_MIN = float(setting("detour_generate_minutes"))
 END_SNAP_M = float(setting("end_snap_m"))
+# ruling of 9 Dec 00:20: the stadium end alone takes ticket 03's 300 m anchor-to-street limit
+STADIUM_SNAP_M = float(setting("stadium_end_snap_m"))
 STEP_M = float(setting("stop_candidate_spacing_m"))
 MAX_VIA = int(setting("max_via_points"))
 VARIANTS_K = int(setting("street_variants_k"))
@@ -308,6 +310,59 @@ STOP_LL = {
     int(i): (x, y)
     for i, x, y in zip(stops["stop_id"], stops.geometry.x, stops.geometry.y, strict=True)
 }
+_STOP_POS = {}
+
+
+def line_stop_positions(li):
+    """Metres along today's line li of each of its stops (those in STOP_M), in the line's own stop
+    order. A plain projection takes the nearest point of the whole path, which is wrong on a line
+    that passes the same street twice (an out-and-back such as LI5 puts its later stops on the
+    way out). Here the stops keep their order along the path: each stop takes a point of the path
+    at or after the previous stop's point, and the choice is the one with the smallest total
+    distance from the stops to the path. On a line whose plain projections are already in order,
+    the positions are the same."""
+    if li in _STOP_POS:
+        return _STOP_POS[li]
+    gm = lines_m.geometry.iloc[li]
+    sids = [int(s) for s in lines.iloc[li]["stop_ids"] if int(s) in STOP_M]
+    c = np.asarray(gm.coords)[:, :2]
+    seg = np.diff(c, axis=0)
+    sl = np.hypot(seg[:, 0], seg[:, 1])
+    start = np.r_[0.0, np.cumsum(sl)][:-1]
+    keep = sl > 0
+    a, seg, sl, start = c[:-1][keep], seg[keep], sl[keep], start[keep]
+    P = np.array([STOP_M[s] for s in sids]).reshape(-1, 2)
+    t = ((P[:, None, 0] - a[None, :, 0]) * seg[None, :, 0]
+         + (P[:, None, 1] - a[None, :, 1]) * seg[None, :, 1]) / (sl**2)[None, :]  # fmt: skip
+    t = np.clip(t, 0.0, 1.0)
+    D = np.hypot(P[:, None, 0] - (a[None, :, 0] + t * seg[None, :, 0]),
+                 P[:, None, 1] - (a[None, :, 1] + t * seg[None, :, 1]))  # fmt: skip
+    POS = start[None, :] + t * sl[None, :]
+    n, C = D.shape
+    if n == 0:
+        _STOP_POS[li] = (sids, np.zeros(0))
+        return _STOP_POS[li]
+    cost, back = D[0].copy(), np.zeros((n, C), int)
+    ar = np.arange(C)
+    for k in range(1, n):
+        o = np.argsort(POS[k - 1], kind="stable")
+        ps, cs = POS[k - 1][o], cost[o]
+        pm = np.minimum.accumulate(cs)
+        first = np.r_[True, cs[1:] < pm[:-1]]  # first index reaching each running minimum
+        am = np.maximum.accumulate(np.where(first, ar, 0))
+        idx = np.searchsorted(ps, POS[k] + 1e-9, side="right") - 1
+        ok = idx >= 0
+        new = np.full(C, np.inf)
+        new[ok] = pm[idx[ok]] + D[k][ok]
+        back[k][ok] = o[am[idx[ok]]]
+        cost = new
+    j, pos = int(np.argmin(cost)), np.zeros(n)
+    for k in range(n - 1, -1, -1):
+        pos[k] = POS[k, j]
+        j = back[k, j]
+    _STOP_POS[li] = (sids, pos)
+    return _STOP_POS[li]
+
 
 # --- the bus_road_types rule: today's mapped bus-km laid on the (unfiltered) drive network
 edges_m = edges_all.to_crs(METRIC)
@@ -508,14 +563,16 @@ for w_ in rb["elements"]:
 
 ends = pd.DataFrame(rows)
 pt_end = shapely.points(ends["x"], ends["y"])
-rule2 = ends["snap_m"] <= END_SNAP_M  # a street a 12 m bus can use is within reach
+snap_limit = np.where(ends["end_id"] == "anc_stadium", STADIUM_SNAP_M, END_SNAP_M)
+rule2 = ends["snap_m"] <= snap_limit  # a street a 12 m bus can use is within reach
 rule3 = shapely.intersects(study_ring, pt_end)
 fixed_ids = {f"anc_{k}" for k in PICKUPS} | {"anc_stadium"}
 far_fixed = ends[ends["end_id"].isin(fixed_ids) & ~(rule2 & rule3)]
 for r_ in far_fixed.itertuples():  # kept as ends (they are fixed); merge test 4 reports the gap
     print(
         f"WARNING: {r_.end_id} is {r_.snap_m:.0f} m from the nearest street in bus_road_types "
-        f"(limit end_snap_m = {END_SNAP_M:g}) or outside the study area",
+        f"(limit {STADIUM_SNAP_M if r_.end_id == 'anc_stadium' else END_SNAP_M:g} m) or outside "
+        "the study area",
         flush=True,
     )
 rule2 = rule2 | ends["end_id"].isin(fixed_ids)
@@ -865,7 +922,11 @@ def generate(n_hex):
         gm = lines_m.geometry.iloc[li]
         ks = np.array([k for k, _ in sn])
         ns = np.array([n for _, n in sn])
-        stop_pos = np.array([gm.project(Point(STOP_M[sids[k]])) for k in ks])
+        # positions in the line's own stop order (a line may pass the same street twice)
+        _, all_pos = line_stop_positions(li)
+        k_of = [k for k, s in enumerate(sids) if s in STOP_M]
+        pos_of = dict(zip(k_of, all_pos, strict=True))
+        stop_pos = np.array([pos_of[k] for k in ks])
         order = np.argsort(stop_pos, kind="stable")
         ks, ns, stop_pos = ks[order], ns[order], stop_pos[order]
         old_m = stop_pos  # metres along the old path
@@ -982,8 +1043,8 @@ def assemble(c):
     kept, lo = [], 0.0
     if c.type in ("extension", "reroute"):
         gm = lines_m.geometry.iloc[c.existing]
-        sids = [int(s) for s in lines.iloc[c.existing]["stop_ids"] if int(s) in STOP_M]
-        old_pos = [(gm.project(Point(STOP_M[s])), s) for s in sids]
+        sids, spos = line_stop_positions(c.existing)
+        old_pos = [(float(p), s) for p, s in zip(spos, sids, strict=True)]
     if c.type == "extension":
         path_m = dedupe(np.vstack([np.asarray(gm.coords), to_m(d_ll)]))
         kept, lo = old_pos, gm.length
@@ -1315,8 +1376,9 @@ test(
     f"{int(chosen_b.sum())} B; exempt (fixed): pick-up point and stadium of shuttles, the "
     "unchanged terminal of extensions, both ends of reroutes, the stadium end of everyday lines",
 )
-# 4. one unbroken path; its two ends within end_snap_m of A and B
-gaps_ab, broken = [], 0
+# 4. one unbroken path; its two ends within end_snap_m of A and B (the stadium end within
+# stadium_end_snap_m, ruling of 9 Dec 00:20)
+gaps_ab, over_ab, broken = [], 0, 0
 for r in routes.itertuples():
     if r.geometry.geom_type != "LineString" or r.geometry.is_empty:
         broken += 1
@@ -1325,12 +1387,20 @@ for r in routes.itertuples():
     a, b = END.loc[r.end_a], END.loc[r.end_b]
     xa, ya = TO_M.transform(cc_[0, 0], cc_[0, 1])
     xb, yb = TO_M.transform(cc_[-1, 0], cc_[-1, 1])
-    gaps_ab.append(max(np.hypot(xa - a["x"], ya - a["y"]), np.hypot(xb - b["x"], yb - b["y"])))
+    for eid, g_ in ((r.end_a, np.hypot(xa - a["x"], ya - a["y"])),
+                    (r.end_b, np.hypot(xb - b["x"], yb - b["y"]))):  # fmt: skip
+        lim = STADIUM_SNAP_M if eid == "anc_stadium" else END_SNAP_M
+        gaps_ab.append((float(g_), eid == "anc_stadium"))
+        over_ab += g_ > lim + 1e-6
+gap_other = max([g_ for g_, st in gaps_ab if not st], default=0.0)
+gap_stad = max([g_ for g_, st in gaps_ab if st], default=0.0)
 test(
-    "4 every route is one unbroken path whose two ends are within 200 m of its A and B",
-    broken == 0 and max(gaps_ab) <= END_SNAP_M + 1e-6,
-    f"{len(routes)} LineStrings, {broken} broken; largest end gap {max(gaps_ab):.0f} m "
-    f"(limit {END_SNAP_M:g})",
+    "4 every route is one unbroken path whose two ends are within 200 m of its A and B (the "
+    "stadium end within stadium_end_snap_m)",
+    broken == 0 and over_ab == 0,
+    f"{len(routes)} LineStrings, {broken} broken; largest end gap {gap_other:.0f} m (limit "
+    f"{END_SNAP_M:g}); stadium end gap {gap_stad:.0f} m (limit {STADIUM_SNAP_M:g}); "
+    f"{over_ab} ends over their limit",
 )
 # 5. no street outside bus_road_types (new streets); existing parts are today's own lines
 n_out_types = int(sum((ETYPE[list(lg.eids)] < 0).sum() for c in union.values() for lg in c.legs))
@@ -1342,7 +1412,9 @@ test(
     f"own lines, kept as they are on extensions and reroutes, run {other_km:.1f} km "
     f"({100 * other_km / total_bus_km:.1f} % of mapped bus-km) on unlisted types",
 )
-# 6. no street twice in the same direction
+# 6. no street twice in the same direction, on the NEW streets of a candidate (ruling of 9 Dec
+# 00:20: the parts of today's mapped lines that an extension or a reroute keeps unchanged are
+# exempt; 16 of today's 99 relations already repeat pieces themselves)
 twice = sum(
     uses_street_twice(c.legs) or bool(c.out_legs and uses_street_twice(c.out_legs))
     for c in union.values()
@@ -1350,7 +1422,8 @@ twice = sum(
 test(
     "6 no route uses the same street twice in the same direction",
     twice == 0,
-    f"{twice} of {len(union)} candidates do (ways out included)",
+    f"{twice} of {len(union)} candidates do on their new streets (ways out included); the "
+    "kept parts of today's lines are exempt",
 )
 # 7. stops
 lines_df = routes[routes["type"] != "shuttle"]
@@ -1408,6 +1481,7 @@ need = [
     "min_stop_spacing_m",
     "via_hexagons_per_desert",
     "end_snap_m",
+    "stadium_end_snap_m",
     "stop_candidate_spacing_m",
     "max_via_points",
     "street_variants_k",

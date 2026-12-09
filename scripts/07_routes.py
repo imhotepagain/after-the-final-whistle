@@ -1034,38 +1034,154 @@ def trim(c):
     return v
 
 
+# Two points are the same point when they are this close: the drive network and today's lines
+# are both drawn from OpenStreetMap's own nodes, so a shared node differs only by rounding in the
+# projection (a numerical tolerance, not a setting; it changes no route).
+SAME_POINT_M = 0.01
+
+
+def along(v, pts):
+    """Metres along the polyline v of each point of pts, taken in order from v's start, or None
+    when a point is not on v (within SAME_POINT_M) at or after the previous point's place."""
+    seg = np.diff(v, axis=0)
+    sl = np.hypot(seg[:, 0], seg[:, 1])
+    start = np.r_[0.0, np.cumsum(sl)]
+    j, t0, out = 0, 0.0, []
+    for q in pts:
+        while j < len(sl):
+            if sl[j] > 0:
+                t = float(np.clip(np.dot(q - v[j], seg[j]) / sl[j] ** 2, t0, 1.0))
+                if np.hypot(*(v[j] + t * seg[j] - q)) <= SAME_POINT_M:
+                    out.append(start[j] + t * sl[j])
+                    t0 = t
+                    break
+            j, t0 = j + 1, 0.0
+        else:
+            return None
+    return out
+
+
+def stitch(u, v):
+    """Ruling 5 of 9 Dec 00:35 (junction stubs). u ends where v starts. When the drive part v
+    starts at a node behind the end of u (the drive node snapped to the join lies back along u),
+    the stored path stepped back from u's end to that node and drove the same metres again.
+    Here v loses its start up to the place of u's end, so the path goes on from u's end without
+    the back-and-forth. A stub is the step from the join to its snapped drive node, so it is no
+    longer than end_snap_m along the path (the ruling: all within 200 m of the join); a longer
+    retrace is a real loop, which the caller drops. Returns (v without the stub, metres trimmed
+    off v)."""
+    if len(u) < 2 or len(v) < 2:
+        return v, 0.0
+    for i in range(len(u) - 2, -1, -1):
+        if np.hypot(*(u[i] - v[0])) > SAME_POINT_M:
+            continue
+        pos = along(v, u[i:])
+        if pos is None:
+            continue
+        cut = pos[-1]
+        if cut <= SAME_POINT_M or cut > END_SNAP_M + SAME_POINT_M:
+            return v, 0.0
+        vl = LineString(v)
+        rest = substring(vl, cut, vl.length)
+        if rest.geom_type != "LineString" or rest.length <= 0:
+            return v, 0.0
+        return np.asarray(rest.coords)[:, :2], float(cut)
+    return v, 0.0
+
+
 def assemble(c):
-    """The stored path of a candidate: metric coordinates, the line, the kept existing stops and
-    the stretch (metres along the path) where new stops may be added."""
+    """The stored path of a candidate: metric coordinates, the line, the kept existing stops,
+    the stretch (metres along the path) where new stops may be added, the metres of junction stub
+    trimmed off the drive part, and for each segment of the path whether it lies on a kept part
+    of today's line."""
     d_ll = drive_ll(c.legs)
     if d_ll is None:
         return None
     kept, lo = [], 0.0
+    drive_m = float(sum(ELEN[i] for lg in c.legs for i in lg.eids))
+    stub_in = stub_out = 0.0
     if c.type in ("extension", "reroute"):
         gm = lines_m.geometry.iloc[c.existing]
         sids, spos = line_stop_positions(c.existing)
         old_pos = [(float(p), s) for p, s in zip(spos, sids, strict=True)]
     if c.type == "extension":
-        path_m = dedupe(np.vstack([np.asarray(gm.coords), to_m(d_ll)]))
+        head = dedupe(np.asarray(gm.coords)[:, :2])
+        v, stub_in = stitch(head, to_m(d_ll))
+        pieces = [(head, True), (v, False)]
         kept, lo = old_pos, gm.length
-        line = LineString(path_m)
-        hi = line.length
     elif c.type == "reroute":
         s_in, s_out = c.existing_cut
-        head = np.asarray(substring(gm, 0.0, s_in).coords)
-        tail = np.asarray(substring(gm, s_out, gm.length).coords)
-        path_m = dedupe(np.vstack([head, to_m(d_ll), tail]))
-        line = LineString(path_m)
+        head = dedupe(np.asarray(substring(gm, 0.0, s_in).coords)[:, :2])
+        tail = dedupe(np.asarray(substring(gm, s_out, gm.length).coords)[:, :2])
+        v, stub_in = stitch(head, to_m(d_ll))
+        vr, stub_out = stitch(tail[::-1], v[::-1])  # the same, at the join back onto the line
+        v = vr[::-1]
+        pieces = [(head, True), (v, False), (tail, True)]
+        lo = s_in
+    else:
+        pieces = [(to_m(d_ll), False)]
+    pts = np.vstack([p_ for p_, _ in pieces])
+    flag = np.concatenate([np.full(len(p_), k) for k, (p_, _) in enumerate(pieces)])
+    keep = np.r_[True, np.any(np.diff(pts, axis=0) != 0, axis=1)]
+    path_m, flag = pts[keep], flag[keep]
+    # a segment is on a kept part when both its ends come from the same kept piece
+    on_kept = (flag[:-1] == flag[1:]) & np.array([pieces[k][1] for k in flag[:-1]], bool)
+    line = LineString(path_m)
+    if c.type == "extension":
+        hi = line.length
+    elif c.type == "reroute":
         # stops before the section keep their place; those after it are counted from the end
         kept = [(p, s) for p, s in old_pos if p <= s_in + 1e-6]
         kept += [(line.length - (gm.length - p), s) for p, s in old_pos if p >= s_out - 1e-6]
-        lo = s_in
-        hi = s_in + float(sum(ELEN[i] for lg in c.legs for i in lg.eids))
+        hi = s_in + drive_m - stub_in - stub_out
     else:
-        path_m = dedupe(to_m(d_ll))
-        line = LineString(path_m)
         hi = line.length
-    return path_m, line, kept, lo, min(hi, line.length)
+    return path_m, line, kept, lo, min(hi, line.length), stub_in, stub_out, on_kept
+
+
+def loop_metres(path_m, on_kept):
+    """Ruling 5 of 9 Dec 00:35 (real loops): metres of the path's new streets that drive a piece
+    of street it drives again in the same direction (the piece's other use on the new streets
+    or on a kept part of today's line). Pieces repeated only inside the kept parts are exempt.
+    Returns (those metres, whether pieces repeat inside the kept parts, metres from the farthest
+    such new use to the nearest join between new streets and a kept part)."""
+    a, b = np.round(path_m[:-1], 1), np.round(path_m[1:], 1)
+    real = np.any(a != b, axis=1)
+    if not real.any():
+        return 0.0, False, 0.0
+    _, inv, cnt = np.unique(np.hstack([a, b])[real], axis=0, return_inverse=True,
+                            return_counts=True)  # fmt: skip
+    inv = np.asarray(inv).ravel()
+    rep = cnt[inv] > 1
+    new = ~on_kept[real]
+    hit = np.zeros(len(cnt), bool)
+    np.logical_or.at(hit, inv, new)
+    seg_m = np.hypot(*(path_m[1:] - path_m[:-1]).T)[real]
+    bad = rep & hit[inv] & new
+    loop_m = float(seg_m[bad].sum())
+    kept_only = bool((rep & ~hit[inv]).any())
+    far = 0.0
+    if bad.any():
+        cum = np.r_[0.0, np.cumsum(seg_m)]
+        joins = cum[1:-1][on_kept[real][1:] != on_kept[real][:-1]]
+        far = (float(np.abs(cum[:-1][bad][:, None] - joins[None, :]).min(axis=1).max())
+               if len(joins) else np.inf)  # fmt: skip
+    return loop_m, kept_only, far
+
+
+def km_trimmed(legs, from_start_m, from_end_m):
+    """km on each road type of the first from_start_m and the last from_end_m metres of the drive
+    part: the junction stubs trimmed off the path, taken off km_by_road_type as well."""
+    eids = edges_sequence(legs)
+    km = np.zeros(len(ROAD_TYPES))
+    for seq, left in ((eids, from_start_m), (eids[::-1], from_end_m)):
+        for i in seq:
+            if left <= 0:
+                break
+            take = min(float(ELEN[i]), left)
+            km[ETYPE[i]] += take / 1000.0
+            left -= take
+    return km
 
 
 def choose_stops(c, line, kept, lo, hi):
@@ -1223,6 +1339,9 @@ def existing_part_m(c):
 
 
 rows, stop_rows, dropped_short, DROPPED = [], [], 0, {}
+LOOPS = []  # (type, line, metres, base set) of the candidates dropped for a real loop (ruling 5)
+STUBS = []  # (type, metres trimmed) of the candidates whose junction stub was trimmed (ruling 5)
+KEPT_ONLY = {}  # type -> candidates repeating pieces only inside kept parts (exempt)
 prefix = {"shuttle": "sh", "everyday": "ev", "extension": "ex", "reroute": "rr", "separate": "sp"}
 for sg in sig_list:
     c = union[sg]
@@ -1230,9 +1349,23 @@ for sg in sig_list:
     asm = assemble(c)
     if asm is None:
         continue
-    path_m, line, kept, lo, hi = asm
-    in_km = sum(lg.km for lg in c.legs) + line_part_km(c)
-    length_km = drive_km(c.legs) + existing_part_m(c) / 1000.0
+    path_m, line, kept, lo, hi, stub_in, stub_out, on_kept = asm
+    ln = lines.iloc[c.existing] if c.existing is not None else None
+    # ruling 5 of 9 Dec 00:35: a candidate whose new streets drive a piece of street twice in the
+    # same direction (once more on its new streets or on a kept part of today's line) is dropped;
+    # its versions without the loop stay in the set
+    loop_m, kept_only, loop_far = loop_metres(path_m, on_kept)
+    if loop_m > 0:
+        LOOPS.append((c.type, None if ln is None else ln["line"], loop_m, pk in base_sigs,
+                      loop_far))  # fmt: skip
+        continue
+    if kept_only:
+        KEPT_ONLY[c.type] = KEPT_ONLY.get(c.type, 0) + 1
+    if stub_in + stub_out > 0:
+        STUBS.append((c.type, stub_in + stub_out))
+    in_km = (sum(lg.km for lg in c.legs) + line_part_km(c)
+             - km_trimmed(c.legs, stub_in, stub_out))  # fmt: skip
+    length_km = drive_km(c.legs) - (stub_in + stub_out) / 1000.0 + existing_part_m(c) / 1000.0
     minutes_in = length_km / SPEED_KMH * 60.0
     extra_in = extra_out = None
     if c.type == "shuttle":
@@ -1246,7 +1379,8 @@ for sg in sig_list:
     else:
         if c.out_legs is None:
             continue
-        minutes_out = (length_km - drive_km(c.legs) + drive_km(c.out_legs)) / SPEED_KMH * 60.0
+        # the way out: today's kept part and the way-out streets (no stub was trimmed there)
+        minutes_out = (existing_part_m(c) / 1000.0 + drive_km(c.out_legs)) / SPEED_KMH * 60.0
         out_km = sum(lg.km for lg in c.out_legs) + line_part_km(c)
     if c.type == "shuttle":
         path_id = SHUTTLE_PATH[(c.pickup, sg[7], c.direct_rule)]
@@ -1260,7 +1394,6 @@ for sg in sig_list:
             # row: a detour whose via-point lies on the direct path has the same streets, so the
             # streets alone cannot tell the two apart
             sh_path = SHUTTLE_PATH.get((key, edges, None if vids else "uniform"))
-    ln = lines.iloc[c.existing] if c.existing is not None else None
     name = {
         "shuttle": c.pickup,
         "everyday": c.pickup,
@@ -1297,6 +1430,30 @@ for sg in sig_list:
         "shuttle_path_id": sh_path, "direct_rule": c.direct_rule,
         "geometry": LineString(coords_ll),
     })  # fmt: skip
+if STUBS:
+    sm = np.array([m for _, m in STUBS])
+    by_t = pd.Series([t for t, _ in STUBS]).value_counts().to_dict()
+    say(
+        f"junction stubs trimmed (ruling 5 of 00:35): {len(STUBS)} candidates {by_t}; metres "
+        f"trimmed per candidate: median {np.median(sm):.1f}, max {sm.max():.1f}"
+    )
+if KEPT_ONLY:
+    say(f"candidates repeating pieces only inside the kept parts of today's lines (exempt): "
+        f"{sum(KEPT_ONLY.values())} {KEPT_ONLY}")  # fmt: skip
+if LOOPS:
+    lp = pd.DataFrame(LOOPS, columns=["type", "line", "metres", "base", "far"])
+    say(
+        f"{len(lp)} candidates dropped for a real loop (ruling 5 of 00:35: a piece of street "
+        f"driven twice in the same direction, with a use on their new streets); "
+        f"{int(lp['base'].sum())} of them in the base set; repeated metres per candidate: "
+        f"median {lp['metres'].median():.0f}, max {lp['metres'].max():.0f}"
+    )
+    print(f"      by type: {lp['type'].value_counts().to_dict()}")
+    near = lp["far"] <= END_SNAP_M
+    print(f"      {int(near.sum())} of them repeat only within end_snap_m of a join (not a plain "
+          f"step back to the drive node, so not trimmed); {int((~near).sum())} farther")
+    print(f"      by line: {lp['line'].fillna('-').value_counts().to_dict()}")
+    print(f"      by type and line:\n{lp.groupby(['type', 'line']).size().to_string()}")
 if dropped_short:
     say(
         f"{dropped_short} candidates dropped: two stops closer than min_stop_spacing_m (a line "
@@ -1412,18 +1569,42 @@ test(
     f"own lines, kept as they are on extensions and reroutes, run {other_km:.1f} km "
     f"({100 * other_km / total_bus_km:.1f} % of mapped bus-km) on unlisted types",
 )
-# 6. no street twice in the same direction, on the NEW streets of a candidate (ruling of 9 Dec
-# 00:20: the parts of today's mapped lines that an extension or a reroute keeps unchanged are
-# exempt; 16 of today's 99 relations already repeat pieces themselves)
+# 6. no street twice in the same direction (ruling 5 of 9 Dec 00:35): on the NEW streets of a
+# candidate (ways out included), and on the stored path, where a new street must not repeat a
+# piece of the kept part of today's line either; pieces repeated only inside the kept parts are
+# exempt (16 of today's 99 relations already repeat pieces themselves). Junction stubs are
+# trimmed and real loops dropped above, with their counts printed.
 twice = sum(
     uses_street_twice(c.legs) or bool(c.out_legs and uses_street_twice(c.out_legs))
     for c in union.values()
 )
+loops_left = 0
+for r in routes.itertuples():
+    xy = dedupe(to_m(np.asarray(r.geometry.coords)[:, :2]))
+    if r.type in ("extension", "reroute"):
+        lx = dedupe(np.asarray(lines_m.loc[lines_m["osm_route_id"] == r.existing_route_id]
+                               .geometry.iloc[0].coords)[:, :2])  # fmt: skip
+        k = min(len(xy), len(lx))
+        ok = np.hypot(*(xy[:k] - lx[:k]).T) <= SAME_POINT_M
+        head = k if ok.all() else int(np.argmin(ok))
+        k2 = min(len(xy), len(lx))
+        ok2 = np.hypot(*(xy[::-1][:k2] - lx[::-1][:k2]).T) <= SAME_POINT_M
+        tail_n = k2 if ok2.all() else int(np.argmin(ok2))
+        on_k = np.zeros(len(xy) - 1, bool)
+        on_k[: max(head - 1, 0)] = True
+        if r.type == "reroute" and tail_n >= 2:
+            on_k[len(on_k) - (tail_n - 1):] = True
+    else:
+        on_k = np.zeros(len(xy) - 1, bool)
+    loops_left += loop_metres(xy, on_k)[0] > 0
 test(
     "6 no route uses the same street twice in the same direction",
-    twice == 0,
-    f"{twice} of {len(union)} candidates do on their new streets (ways out included); the "
-    "kept parts of today's lines are exempt",
+    twice == 0 and loops_left == 0,
+    f"{twice} of {len(union)} candidates do on their new streets (ways out included); "
+    f"{loops_left} of {len(routes)} stored paths drive a piece twice with a use on their new "
+    f"streets (kept parts of today's lines read back from the path); {len(STUBS)} junction "
+    f"stubs trimmed; {len(LOOPS)} candidates with a real loop dropped (counts above); "
+    f"{sum(KEPT_ONLY.values())} repeat pieces only inside the kept parts (exempt)",
 )
 # 7. stops
 lines_df = routes[routes["type"] != "shuttle"]

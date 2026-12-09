@@ -676,3 +676,15 @@ end_area_margin_km:
   role: fixed
   unit: km around the study area within which a line end is still allowed
   basis: Ticket 10, allowed-end rule 3 ("inside the study area or within 1 km of it").
+
+bus_km_match_m:
+  values: [20]
+  role: fixed
+  unit: metres, the largest distance between a piece of today's mapped bus line and a drive edge for the piece to count on that edge's road type
+  basis: >
+    Ruling 10 of the team leader, 9 Dec 2026 05:05, after ticket 10's fourth-run bias audit. The
+    table of today's bus-km per road type, the stated basis of bus_road_types, counts a piece of a
+    mapped line only when it lies within 20 m of a drive edge, the distance check_10 uses; the
+    pieces farther away are printed as their own off-network row instead of being counted on the
+    nearest street. It changes the printed shares only: no route changes (the kept parts of
+    today's lines keep their road types in km_by_road_type as before).

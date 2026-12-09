@@ -12,38 +12,46 @@ Writes  data/processed/matchday_scores.parquet
         buses_post_match, stadium_buses_per_hour, fans_per_hour_capacity, clearance_minutes,
         extra_bus_km_per_match. There is no set_id: one column per assumption the script reads.
 
-How each number is worked out (docs/plan.md section 6, ticket 11 and the rulings of 8 Dec 2026)
+How each number is worked out (docs/plan.md section 6, ticket 11 and the rulings of 8 Dec 2026,
+route_amendments.md section C, including the addition of 20:52)
 
 * Fans starting at a pick-up point = stadium capacity x share filled x shuttle share x the
   origin_split share of the pick-up point's origin_group, divided equally among the pick-up
   points of that group. The equal division is an ASSUMPTION: no source gives the split inside
   a group.
-* Minutes are re-timed from the kilometres stored with each route (km_by_road_type), so no path
-  changes. When bus_speed_main_road_kmh is above 0, km on motorway, trunk, primary and secondary
-  roads (and their links) run at that speed and every other km at bus_speed_matchday_kmh; when
-  it is 0 every km runs at bus_speed_matchday_kmh. Direct routes are re-timed the same way, so
-  extra minutes = detour - direct under the same rule.
-* Only the way in is stored with a route. The way out is its stored minutes_out (at the speed
-  the table was timed with, speed_kmh) turned back into km, with the road-type mix of the way
-  in. A shuttle run "in_only" comes back the direct way: its way out is the direct route's.
-* Round trip = way in + way out as the pattern runs them + a layover at each end.
+* Minutes are re-timed from the kilometres stored with each route, so no path changes: the way
+  in from km_by_road_type, the way out from km_by_road_type_out. When bus_speed_main_road_kmh is
+  above 0, km on motorway, trunk, primary and secondary roads (and their links) run at that
+  speed and every other km at bus_speed_matchday_kmh; when it is 0 every km runs at
+  bus_speed_matchday_kmh.
+* The direct route of a pick-up point in a case: ticket 10 stores one `direct` row per timing
+  rule (direct_rule uniform, main_road_11, main_road_15, the last two only when they differ).
+  In each case the direct route is the direct row with the shortest round trip (way in + way
+  out) re-timed under the case's speeds; ties go to uniform, then main_road_11, then
+  main_road_15, then route_id. Ticket 13 picks it the same way. Every route's extra minutes are
+  measured against it, so a detour is never compared with a slower direct path than the city
+  would run. The other direct rows of the pick-up point are scored like any path: their extra
+  minutes against that direct route are kept as they are.
+* Round trip = way in + way out as the pattern runs them + a layover at each end. A shuttle run
+  "in_only" comes back on the direct route of the case.
 * Peak flow before the match = fans / arrival window; after = fans / exit window. Buses needed =
   peak flow x round trip in hours / bus capacity, for each peak. Buses stay fractional.
-* Extra minutes per fan: way in = detour - direct; way out = the same when the pattern is
-  "both_ways", 0 otherwise. A detour that comes out FASTER than the direct route under a speed
-  rule (possible when the direct path is the shortest by length, not by minutes) is counted as 0
-  extra minutes, never as a gain: crediting it would favour the detours. The number of such
-  rows is printed.
-* Fans' minutes lost = matches x fans x (extra in + extra out). Direct routes = 0.
+* Extra minutes per fan: way in = route - direct route; way out = the same for a route that
+  runs its own path back ("both_ways", and the direct rows), 0 for "in_only". Nothing is
+  clipped: a negative value stops the script (merge test 6).
+* Fans' minutes lost = matches x fans x (extra in + extra out). The direct route = 0.
 * Buses per hour at the stadium = the larger of the two peak flows / bus capacity.
 * Hourly capacity = buses after the match x bus capacity / round trip in hours. Time to clear =
   fans / hourly capacity. By construction this equals the exit window for every route, which is
   why it cannot tell a detour from a direct route (audit, finding 9). It is kept because the
   ticket asks for it.
-* Extra bus-km per match = (detour km - direct km) x trips: a trip is a full bus of fans, so
-  trips = fans / bus capacity, on the way in with the km added on the way in and on the way
-  out with the km added on the way out. Buses running empty back to the pick-up point are not
-  counted: the figure is reported, it never enters the programme.
+* Extra bus-km per match = (route km - direct route km) x trips, for each direction the route
+  runs its own path: a trip is a full bus of fans, so trips = fans / bus capacity. With main
+  roads timed faster the direct route of the case is the fastest, not the shortest, path, and
+  a detour can be shorter than it; such a km difference is counted as 0, never credited (the
+  cautious side: it never makes a detour cheaper). The rows concerned are printed. Buses
+  running empty back to the pick-up point are not counted: the figure is reported, it never
+  enters the programme.
 """
 
 import json
@@ -70,6 +78,8 @@ MAIN_ROAD_TYPES = {
     "secondary",
     "secondary_link",
 }
+# Tie order of the direct rows of one pick-up point (route_amendments.md section C, 20:52).
+DIRECT_RULE_ORDER = {"uniform": 0, "main_road_11": 1, "main_road_15": 2}
 KEY = [
     "shuttle_share",
     "origin_split",
@@ -91,6 +101,7 @@ OUTPUT_COLUMNS = [
     "extra_bus_km_per_match",
 ]
 TOLERANCE_PCT = 1.0  # ticket 11: the hand-worked route must agree to within 1%
+EPS = 1e-9  # floating-point zero
 
 
 def need(condition: bool, message: str) -> None:
@@ -155,8 +166,8 @@ splits_long = pd.DataFrame(
     ]
 )
 
-# One row per combination of the assumptions this script reads. assumption_sets() is told
-# which entries to combine; the two entries of ticket 03 also carry `alternatives`.
+# One row per combination of the assumptions this script reads; the two entries of ticket 03
+# also carry `alternatives`, which are combined like the other values.
 cases = pd.DataFrame(
     [
         {
@@ -189,12 +200,14 @@ route_columns = [
     "pickup",
     "pattern",
     "path_id",
+    "direct_rule",
     "length_km",
     "minutes_in",
     "minutes_out",
     "extra_minutes_in",
     "extra_minutes_out",
     "km_by_road_type",
+    "km_by_road_type_out",
     "wider_only",
     "speed_kmh",
 ]
@@ -213,15 +226,30 @@ need(
     f"routes.parquet minutes are timed at {sorted(routes['speed_kmh'].unique())} km/h; the rulings "
     f"say the largest bus_speed_matchday_kmh, {max_speed}",
 )
-direct = routes[routes["pattern"] == "direct"]
+is_direct_row = routes["pattern"] == "direct"
 need(
-    sorted(direct["pickup"]) == sorted(pickups),
-    "every pick-up point needs exactly one direct shuttle; found "
-    f"{direct['pickup'].value_counts().to_dict()} for {sorted(pickups)}",
+    routes.loc[is_direct_row, "direct_rule"].isin(list(DIRECT_RULE_ORDER)).all(),
+    "a direct row has a direct_rule outside uniform / main_road_11 / main_road_15",
 )
-detours = routes[routes["pattern"] != "direct"]
+need(
+    routes.loc[~is_direct_row, "direct_rule"].isna().all(),
+    "a detour row carries a direct_rule",
+)
+uniform_rows = routes[is_direct_row & (routes["direct_rule"] == "uniform")]
+need(
+    sorted(uniform_rows["pickup"]) == sorted(pickups),
+    "every pick-up point needs exactly one direct row with direct_rule 'uniform'; found "
+    f"{uniform_rows['pickup'].value_counts().to_dict()} for {sorted(pickups)}",
+)
+need(
+    not routes[is_direct_row].duplicated(["pickup", "direct_rule"]).any(),
+    "a pick-up point has two direct rows with the same direct_rule",
+)
+detours = routes[~is_direct_row]
+rules_count = routes.loc[is_direct_row, "direct_rule"].value_counts().to_dict()
 print(
-    f"{len(direct)} direct routes, {(routes['pattern'] == 'in_only').sum()} in_only and "
+    f"{int(is_direct_row.sum())} direct rows ({rules_count}), "
+    f"{(routes['pattern'] == 'in_only').sum()} in_only and "
     f"{(routes['pattern'] == 'both_ways').sum()} both_ways detours, "
     f"{int(routes['wider_only'].sum())} only in the wider set"
 )
@@ -231,34 +259,28 @@ need(
     "a path_id has the same pattern twice",
 )
 
-# Road-type mix of the way in, and the way out turned back into km (see the docstring).
-mix = [json.loads(text) for text in routes["km_by_road_type"]]
-routes["km_in"] = [sum(m.values()) for m in mix]
-routes["km_in_main"] = [sum(v for k, v in m.items() if k in MAIN_ROAD_TYPES) for m in mix]
+# Road-type mix of the way in and of the way out.
+for leg, column in (("in", "km_by_road_type"), ("out", "km_by_road_type_out")):
+    mix = [json.loads(text) for text in routes[column]]
+    routes[f"km_{leg}"] = [sum(m.values()) for m in mix]
+    routes[f"km_{leg}_main"] = [sum(v for k, v in m.items() if k in MAIN_ROAD_TYPES) for m in mix]
 need(
     ((routes["km_in"] - routes["length_km"]).abs() <= 0.01 * routes["length_km"] + 1e-9).all(),
     "km_by_road_type does not add up to length_km (to within 1%) for some route",
 )
-routes["km_out"] = routes["minutes_out"] * routes["speed_kmh"] / 60
-routes["km_out_main"] = routes["km_out"] * routes["km_in_main"] / routes["km_in"]
-by_pickup = routes[routes["pattern"] == "direct"].set_index("pickup")
-for column in ["km_in", "km_in_main", "km_out", "km_out_main"]:
-    routes["d_" + column] = routes["pickup"].map(by_pickup[column])
-back_direct = routes["pattern"] == "in_only"  # an in_only shuttle comes back the direct way
-routes.loc[back_direct, "km_out"] = routes.loc[back_direct, "d_km_out"]
-routes.loc[back_direct, "km_out_main"] = routes.loc[back_direct, "d_km_out_main"]
+stored_km_out = routes["minutes_out"] * routes["speed_kmh"] / 60
 need(
-    (routes["km_in"] - routes["d_km_in"] > -1e-6).all(),
-    "a detour is shorter than the direct route on the way in, which is the shortest path",
+    ((routes["km_out"] - stored_km_out).abs() <= 0.01 * stored_km_out + 1e-9).all(),
+    "km_by_road_type_out does not add up to minutes_out x speed_kmh / 60 (to within 1%)",
 )
-extra_km_in = routes["km_in"] - routes["d_km_in"]
-extra_km_out = np.where(routes["pattern"] == "both_ways", routes["km_out"] - routes["d_km_out"], 0)
+# Input check: no detour is shorter than the direct path at one speed (the shortest path).
+uniform_km = routes[is_direct_row & (routes["direct_rule"] == "uniform")].set_index("pickup")
+shortest_in = routes["pickup"].map(uniform_km["km_in"])
 need(
-    (extra_km_out > -1e-6).all(),
-    "a both_ways detour is shorter than the direct route on the way out, which is the shortest",
+    (routes["km_in"] - shortest_in > -1e-6).all(),
+    "a route is shorter on the way in than the direct path at one speed, which is the shortest",
 )
-routes["extra_km_in"] = extra_km_in.clip(lower=0)
-routes["extra_km_out"] = np.clip(extra_km_out, 0, None)
+routes["rule_order"] = routes["direct_rule"].map(DIRECT_RULE_ORDER).fillna(9)
 routes["origin_group"] = routes["pickup"].map(group_of)
 routes["group_points"] = routes["origin_group"].map(points_in_group)
 
@@ -277,12 +299,29 @@ def score(routes: pd.DataFrame, cases: pd.DataFrame, bus_capacity: float) -> pd.
     speed, fast = t["bus_speed_matchday_kmh"], t["bus_speed_main_road_kmh"]
     t["min_in"] = retime(t["km_in_main"], t["km_in"], speed, fast)
     t["min_out"] = retime(t["km_out_main"], t["km_out"], speed, fast)
-    t["d_min_in"] = retime(t["d_km_in_main"], t["d_km_in"], speed, fast)
-    t["d_min_out"] = retime(t["d_km_out_main"], t["d_km_out"], speed, fast)
-    t["raw_extra_in"] = t["min_in"] - t["d_min_in"]
-    t["raw_extra_out"] = np.where(t["pattern"] == "both_ways", t["min_out"] - t["d_min_out"], 0.0)
-    t["extra_min_in"] = t["raw_extra_in"].clip(lower=0)
-    t["extra_min_out"] = t["raw_extra_out"].clip(lower=0)
+
+    # The direct route of each pick-up point in each case: the fastest direct round trip.
+    d = t[t["pattern"] == "direct"].assign(round_trip=lambda x: x["min_in"] + x["min_out"])
+    d = d.sort_values(["case_id", "pickup", "round_trip", "rule_order", "route_id"])
+    ref = d.drop_duplicates(["case_id", "pickup"])[
+        ["case_id", "pickup", "route_id", "min_in", "min_out", "km_in", "km_out"]
+    ].rename(
+        columns={
+            "route_id": "ref_route_id",
+            "min_in": "ref_min_in",
+            "min_out": "ref_min_out",
+            "km_in": "ref_km_in",
+            "km_out": "ref_km_out",
+        }
+    )
+    t = t.merge(ref, on=["case_id", "pickup"], how="left")
+    t["is_reference"] = t["route_id"] == t["ref_route_id"]
+
+    own_way_back = t["pattern"] != "in_only"  # both_ways and the direct rows run their own path
+    # An in_only shuttle comes back on the direct route of the case.
+    t["min_out"] = np.where(own_way_back, t["min_out"], t["ref_min_out"])
+    t["extra_min_in"] = t["min_in"] - t["ref_min_in"]
+    t["extra_min_out"] = np.where(own_way_back, t["min_out"] - t["ref_min_out"], 0.0)
     t["fans_on_route"] = (
         capacity * filled * t["shuttle_share"] * t["split_share"] / t["group_points"]
     )
@@ -298,6 +337,11 @@ def score(routes: pd.DataFrame, cases: pd.DataFrame, bus_capacity: float) -> pd.
     t["stadium_buses_per_hour"] = np.maximum(flow_before, flow_after) / bus_capacity
     t["fans_per_hour_capacity"] = t["buses_post_match"] * bus_capacity / round_trip_hours
     t["clearance_minutes"] = 60 * t["fans_on_route"] / t["fans_per_hour_capacity"]
+    t["raw_extra_km"] = (t["km_in"] - t["ref_km_in"]) + np.where(
+        own_way_back, t["km_out"] - t["ref_km_out"], 0.0
+    )
+    t["extra_km_in"] = (t["km_in"] - t["ref_km_in"]).clip(lower=0)
+    t["extra_km_out"] = np.where(own_way_back, (t["km_out"] - t["ref_km_out"]).clip(lower=0), 0.0)
     t["extra_bus_km_per_match"] = (
         (t["extra_km_in"] + t["extra_km_out"]) * t["fans_on_route"] / bus_capacity
     )
@@ -308,12 +352,23 @@ table = score(routes, cases, bus_capacity)
 rows = len(routes) * len(cases)
 print(f"{len(routes)} shuttle routes x {len(cases)} combinations = {rows} rows")
 
-raw_cuts = (table["raw_extra_in"] < -1e-9).sum() + (table["raw_extra_out"] < -1e-9).sum()
+refs = table[table["is_reference"]].drop_duplicates(
+    ["pickup", "bus_speed_matchday_kmh", "bus_speed_main_road_kmh"]
+)
+print("Direct route of each pick-up point (fastest re-timed round trip), by timing rule:")
+for (v, main), part in refs.groupby(["bus_speed_matchday_kmh", "bus_speed_main_road_kmh"]):
+    rules = part.set_index("pickup")["route_id"].map(routes.set_index("route_id")["direct_rule"])
+    print(f"  {v:g} km/h, main roads {main:g}: {rules.value_counts().to_dict()}")
+
+shorter = table[(table["pattern"] != "direct") & (table["raw_extra_km"] < -1e-9)]
 print(
-    f"extra minutes below 0 before being set to 0: {raw_cuts} of {2 * len(table)} values"
+    f"Detours shorter than the direct route of their case (extra km counted as 0): "
+    f"{shorter['route_id'].nunique()} routes in {len(shorter)} rows"
     + (
-        f", the lowest {min(table['raw_extra_in'].min(), table['raw_extra_out'].min()):.2f} min"
-        if raw_cuts
+        f", {sorted(shorter['route_id'].unique())}, at main-road speeds "
+        f"{sorted(shorter['bus_speed_main_road_kmh'].unique())}, the lowest "
+        f"{shorter['raw_extra_km'].min():.2f} km per bus trip"
+        if len(shorter)
         else ""
     )
 )
@@ -333,25 +388,24 @@ uniform = score(
     bus_capacity,
 )
 gap_in = (uniform["min_in"] - uniform["minutes_in"]).abs() / uniform["minutes_in"] * 100
+gap_out = (uniform["min_out"] - uniform["minutes_out"]).abs() / uniform["minutes_out"] * 100
 need(
-    gap_in.max() <= TOLERANCE_PCT,
-    f"re-timing the way in at {max_speed} km/h differs from routes.parquet by {gap_in.max():.2f}%",
+    max(gap_in.max(), gap_out.max()) <= TOLERANCE_PCT,
+    f"re-timing at {max_speed} km/h differs from routes.parquet by {gap_in.max():.2f}% (in), "
+    f"{gap_out.max():.2f}% (out)",
 )
 gap_extra = (uniform["extra_min_in"] - uniform["extra_minutes_in"]).abs()
+own = uniform["pattern"] != "in_only"
+gap_extra_out = (uniform.loc[own, "extra_min_out"] - uniform.loc[own, "extra_minutes_out"]).abs()
 need(
-    gap_extra.max() <= 0.1,
-    f"extra minutes in differ from routes.parquet by {gap_extra.max():.2f} min at {max_speed} km/h",
-)
-both = uniform["pattern"] == "both_ways"
-gap_out = (uniform.loc[both, "extra_min_out"] - uniform.loc[both, "extra_minutes_out"]).abs()
-need(
-    gap_out.max() <= 0.1 if both.any() else True,
-    f"extra minutes out differ from routes.parquet by {gap_out.max():.2f} min at {max_speed} km/h",
+    max(gap_extra.max(), gap_extra_out.max()) <= 0.1,
+    f"extra minutes differ from routes.parquet at {max_speed} km/h: in {gap_extra.max():.2f}, "
+    f"out {gap_extra_out.max():.2f} min",
 )
 print(
-    f"[ok] input check: re-timed way in vs routes.parquet at {max_speed} km/h, largest gap "
-    f"{gap_in.max():.3f}% ; extra minutes in {gap_extra.max():.3f} min, out "
-    f"{gap_out.max() if both.any() else 0:.3f} min"
+    f"[ok] input check: re-timed at {max_speed} km/h vs routes.parquet, largest gap "
+    f"{gap_in.max():.3f}% in, {gap_out.max():.3f}% out; extra minutes in "
+    f"{gap_extra.max():.3f} min, out {gap_extra_out.max():.3f} min"
 )
 
 # 1. One route worked out by hand with the middle assumptions, the script agrees within 1%.
@@ -370,16 +424,14 @@ mid = {
 }
 both_ways = routes[routes["pattern"] == "both_ways"].sort_values("length_km")
 hand_route = both_ways.iloc[len(both_ways) // 2] if len(both_ways) else routes.iloc[0]
-hand_direct = direct.set_index("pickup").loc[hand_route["pickup"]]
+hand_directs = routes[(routes["pattern"] == "direct") & (routes["pickup"] == hand_route["pickup"])]
 
 
-def minutes_by_hand(mix_json, v, main, km_total_out=None):
+def minutes_by_hand(mix_json, v, main):
     """Minutes of one leg, written out step by step (v = speed, main = main-road speed)."""
     km = json.loads(mix_json)
     total = sum(km.values())
     fast_km = sum(x for k, x in km.items() if k in MAIN_ROAD_TYPES)
-    if km_total_out is not None:  # the way out: stored minutes at speed_kmh, same mix
-        fast_km, total = fast_km / total * km_total_out, km_total_out
     if main > 0:
         return 60 * fast_km / main + 60 * (total - fast_km) / v
     return 60 * total / v
@@ -391,14 +443,19 @@ for main in entry("bus_speed_main_road_kmh")["values"]:
     main = float(main or 0)
     v = mid["bus_speed_matchday_kmh"]
 
-    out_km = hand_route["minutes_out"] * hand_route["speed_kmh"] / 60
-    d_out_km = hand_direct["minutes_out"] * hand_direct["speed_kmh"] / 60
+    # the direct route: the direct row of the pick-up point with the shortest round trip
+    best = None
+    for _, row in hand_directs.iterrows():
+        d_in = minutes_by_hand(row["km_by_road_type"], v, main)
+        d_out = minutes_by_hand(row["km_by_road_type_out"], v, main)
+        rank = (d_in + d_out, DIRECT_RULE_ORDER[row["direct_rule"]], row["route_id"])
+        if best is None or rank < best[0]:
+            best = (rank, d_in, d_out, row)
+    _, dmi, dmo, drow = best
     mi = minutes_by_hand(hand_route["km_by_road_type"], v, main)
-    mo = minutes_by_hand(hand_route["km_by_road_type"], v, main, out_km)
-    dmi = minutes_by_hand(hand_direct["km_by_road_type"], v, main)
-    dmo = minutes_by_hand(hand_direct["km_by_road_type"], v, main, d_out_km)
-    extra_in = max(mi - dmi, 0)
-    extra_out = max(mo - dmo, 0)
+    mo = minutes_by_hand(hand_route["km_by_road_type_out"], v, main)
+    extra_in = mi - dmi
+    extra_out = mo - dmo
     group = group_of[hand_route["pickup"]]
     fans = capacity * filled * mid["shuttle_share"] * splits[mid["origin_split"]][group]
     fans /= points_in_group[group]
@@ -406,7 +463,11 @@ for main in entry("bus_speed_main_road_kmh")["values"]:
     trip_h = (mi + mo + 2 * layover) / 60
     pre = fans / arrival_hours * trip_h / bus_capacity
     post = fans / (mid["postmatch_exit_minutes"] / 60) * trip_h / bus_capacity
-    km_extra = (hand_route["km_in"] - hand_route["d_km_in"]) + max(out_km - d_out_km, 0)
+    km_in = sum(json.loads(hand_route["km_by_road_type"]).values())
+    km_out = sum(json.loads(hand_route["km_by_road_type_out"]).values())
+    d_km_in = sum(json.loads(drow["km_by_road_type"]).values())
+    d_km_out = sum(json.loads(drow["km_by_road_type_out"]).values())
+    km_extra = max(km_in - d_km_in, 0) + max(km_out - d_km_out, 0)
     hand = {
         "fans_on_route": fans,
         "extra_min_in": extra_in,
@@ -414,6 +475,12 @@ for main in entry("bus_speed_main_road_kmh")["values"]:
         "fan_minutes_lost": lost,
         "buses_pre_match": pre,
         "buses_post_match": post,
+        "stadium_buses_per_hour": max(
+            fans / arrival_hours, fans / (mid["postmatch_exit_minutes"] / 60)
+        )
+        / bus_capacity,
+        "fans_per_hour_capacity": post * bus_capacity / trip_h,
+        "clearance_minutes": 60 * fans / (post * bus_capacity / trip_h),
         "extra_bus_km_per_match": km_extra * fans / bus_capacity,
     }
     selected = scores[
@@ -424,6 +491,7 @@ for main in entry("bus_speed_main_road_kmh")["values"]:
     need(len(selected) == 1, "the by-hand route was not found once in the table")
     got = selected.iloc[0]
     worst = 0.0
+    print(f"  main-road speed {main:g}: direct route {drow['route_id']} ({drow['direct_rule']})")
     for name, value in hand.items():
         gap = (
             0.0 if abs(value) < 1e-9 and abs(got[name]) < 1e-9 else abs(got[name] / value - 1) * 100
@@ -463,15 +531,40 @@ print(
     f"{int(short.sum())} rows: post-match minus pre-match buses is never negative (smallest {gap:.3f})"
 )
 
-# 4. Direct routes have zero extra minutes and zero fans' minutes lost.
-is_direct = scores["route_id"].isin(direct["route_id"])
-zero = scores.loc[
-    is_direct, ["extra_min_in", "extra_min_out", "fan_minutes_lost", "extra_bus_km_per_match"]
-]
-need((zero == 0).all().all(), "a direct route has extra minutes or fans' minutes lost")
+# 4. Direct routes have zero extra minutes and zero fans' minutes lost: the direct route of each
+#    case, and every direct row in every case of its own timing rule.
+zero_cols = ["extra_min_in", "extra_min_out", "fan_minutes_lost", "extra_bus_km_per_match"]
+ref_rows = table[table["is_reference"]]
+need(
+    len(ref_rows) == len(cases) * len(pickups),
+    f"{len(ref_rows)} direct-route rows, expected one per case and pick-up point "
+    f"({len(cases) * len(pickups)})",
+)
+need(
+    (ref_rows[zero_cols].abs() <= EPS).all().all(),
+    "the direct route of a case has extra minutes or fans' minutes lost",
+)
+own_rule = np.select(
+    [
+        table["bus_speed_main_road_kmh"] == 0,
+        table["bus_speed_matchday_kmh"] == 11,
+        table["bus_speed_matchday_kmh"] == 15,
+    ],
+    ["uniform", "main_road_11", "main_road_15"],
+    default="",
+)
+own_rows = table[(table["pattern"] == "direct") & (table["direct_rule"] == own_rule)]
+need(
+    (own_rows[["extra_min_in", "extra_min_out", "fan_minutes_lost"]].abs() <= 1e-6).all().all(),
+    "a direct row has extra minutes under its own timing rule: it is not the fastest direct row",
+)
+other_direct = table[(table["pattern"] == "direct") & ~table["is_reference"]]
+other_extra = other_direct["extra_min_in"] + other_direct["extra_min_out"]
 print(
-    f"[ok] {int(is_direct.sum())} direct rows: extra minutes, fans' minutes lost and extra "
-    f"bus-km are all 0"
+    f"[ok] {len(ref_rows)} direct-route rows (one per case and pick-up point): extra minutes, "
+    f"fans' minutes lost and extra bus-km are all 0; {len(own_rows)} rows of direct rows under "
+    f"their own timing rule are 0 too. The {len(other_direct)} rows of the other direct rows "
+    f"are scored as paths: extra minutes per fan {other_extra.min():.2f} to {other_extra.max():.2f}"
 )
 
 # 5. A detour run on the way in only has extra_min_out = 0 and fewer fans' minutes lost than the
@@ -489,21 +582,31 @@ need(
     (pair["fan_minutes_lost_in"] <= pair["fan_minutes_lost_both"] + 1e-9).all(),
     "an in_only detour loses more fans' minutes than the same detour run both ways",
 )
-strict = pair["extra_min_out_both"] > 0
+# The ticket says "fewer": the comparison is strict on every pair, ties included.
+fewer = pair["fan_minutes_lost_in"] < pair["fan_minutes_lost_both"]
+ties = pair[~fewer]
 need(
-    (pair.loc[strict, "fan_minutes_lost_in"] < pair.loc[strict, "fan_minutes_lost_both"]).all(),
-    "an in_only detour does not lose fewer fans' minutes than its both_ways twin",
+    fewer.all(),
+    f"an in_only detour does not lose fewer fans' minutes than its both_ways twin in "
+    f"{len(ties)} of {len(pair)} pairs: paths {sorted(ties['path_id'].unique())} at "
+    f"(bus_speed_matchday_kmh, bus_speed_main_road_kmh) "
+    f"{sorted(set(zip(ties['bus_speed_matchday_kmh'], ties['bus_speed_main_road_kmh'])))}; "
+    f"there the both_ways way back adds {ties['extra_min_out_both'].max() if len(ties) else 0:.3f}"
+    f" minutes at most, its way back is the direct route's way back",
 )
 print(
     f"[ok] in_only: extra_min_out is 0 in {int((in_only['pattern'] == 'in_only').sum())} rows; "
-    f"fewer fans' minutes lost than the both_ways twin in {int(strict.sum())} of "
-    f"{len(pair)} pairs (the rest tie because the way out adds no minutes)"
+    f"fewer fans' minutes lost than the both_ways twin in all {len(pair)} pairs"
 )
 
 # 6. No value negative or empty.
 values = scores[OUTPUT_COLUMNS + [k for k in KEY if k != "origin_split"]]
 need(not values.isna().any().any(), "a value is empty")
-need((values >= 0).all().all(), "a value is negative")
+negative = values.columns[(values < -EPS).any()].tolist()
+need(
+    not negative,
+    f"negative values in {negative}: lowest {values[negative].min().to_dict() if negative else ''}",
+)
 need(not scores["origin_split"].isna().any(), "an origin_split name is empty")
 print(f"[ok] no value empty or negative in {len(scores)} rows x {len(OUTPUT_COLUMNS)} columns")
 
@@ -513,31 +616,27 @@ need(not scores.duplicated(["route_id"] + KEY).any(), "the key route_id + assump
 print(f"[ok] rows = {len(routes)} shuttle routes x {len(cases)} combinations = {len(scores)}")
 
 # Extra check: the fans of the 7 pick-up points add up to capacity x share filled x shuttle share.
-per_case = table[table["pattern"] == "direct"].groupby("case_id")["fans_on_route"].sum()
+per_case = ref_rows.groupby("case_id")["fans_on_route"].sum()
 expected = capacity * filled * cases.set_index("case_id")["shuttle_share"]
 need(
     np.allclose(per_case, expected.loc[per_case.index]),
     "the fans of the pick-up points do not add up to capacity x share filled x shuttle share",
 )
 print(
-    f"[ok] fans of the {len(direct)} pick-up points add up to capacity x filled x shuttle share "
+    f"[ok] fans of the {len(pickups)} pick-up points add up to capacity x filled x shuttle share "
     f"in all {len(cases)} cases (e.g. {per_case.iloc[0]:,.0f} fans in case 0)"
 )
 
 # ---------------------------------------------------------------- 5. the whole plan, direct only
 # Not a limit of the programme: as computed here these are the same for every choice of routes.
-direct_set = (
-    table[table["pattern"] == "direct"]
-    .groupby("case_id")
-    .agg(
-        buses_after=("buses_post_match", "sum"),
-        buses_before=("buses_pre_match", "sum"),
-        buses_per_hour=("stadium_buses_per_hour", "sum"),
-        clearance=("clearance_minutes", "max"),
-    )
+direct_set = ref_rows.groupby("case_id").agg(
+    buses_after=("buses_post_match", "sum"),
+    buses_before=("buses_pre_match", "sum"),
+    buses_per_hour=("stadium_buses_per_hour", "sum"),
+    clearance=("clearance_minutes", "max"),
 )
 direct_set = cases.merge(direct_set, left_on="case_id", right_index=True)
-print("\nWHOLE MATCH-DAY PLAN, all shuttles direct (a check, not a limit)")
+print("\nWHOLE MATCH-DAY PLAN, every shuttle on its direct route (a check, not a limit)")
 print(
     f"  stadium_dropoff_buses_per_hour = {dropoff_per_hour:g}, fleet_available_matchday = "
     f"{fleet_matchday:g}, max_clearance_minutes = {max_clearance:g}"
@@ -563,15 +662,21 @@ for name in KEY[:4]:
         head[name] == (float(headline[name] or 0) if name != "origin_split" else headline[name])
     ]
 head = head[head["matches_in_tangier"] == entry("matches_in_tangier")["values"][0]]
-print("  headline case (shuttle share, split, speeds as in the settings), by exit window:")
-for _, r in head.iterrows():
-    verdict = "more" if r["buses_after"] > fleet_matchday else "fewer"
-    print(
-        f"    exit {r['postmatch_exit_minutes']:g} min: {r['buses_after']:,.0f} buses after the "
-        f"match ({verdict} than {fleet_matchday:g}), {r['buses_per_hour']:,.1f} buses/hour "
-        f"at the stadium, clearance {r['clearance']:.0f} min"
-    )
 need(len(head) > 0, "the headline case was not found among the combinations")
+main_exit = float(entry("postmatch_exit_minutes")["values"][0])
+print(
+    f"  headline case ({', '.join(f'{k} {headline[k]}' for k in KEY[:4])}, "
+    f"matches {entry('matches_in_tangier')['values'][0]}), by exit window "
+    f"({main_exit:g} min is the headline, the others are reported beside it):"
+)
+for _, r in head.sort_values("postmatch_exit_minutes", ascending=False).iterrows():
+    verdict = "more" if r["buses_after"] > fleet_matchday else "fewer"
+    label = " (headline)" if r["postmatch_exit_minutes"] == main_exit else ""
+    print(
+        f"    exit {r['postmatch_exit_minutes']:g} min{label}: {r['buses_after']:,.1f} buses after "
+        f"the match ({verdict} than {fleet_matchday:g}), {r['buses_before']:,.1f} before, "
+        f"{r['buses_per_hour']:,.1f} buses/hour at the stadium, clearance {r['clearance']:.0f} min"
+    )
 
 # ---------------------------------------------------------------- 6. write
 PROCESSED.mkdir(parents=True, exist_ok=True)

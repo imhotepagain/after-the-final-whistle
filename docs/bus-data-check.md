@@ -22,7 +22,7 @@ Source: [Diagnostic initial du cas d'étude de Tanger](https://blogs.upm.es/trac
 | Regional lines | 17 | 16 | I15 |
 | **Total** | **44** | **42 (95%)** | 2 |
 
-- **Missing line 19** matters: the study gives it 21.1 km, and lists it among the lines serving the stadium, the airport and the Gzenaya industrial zone. Drawn from the study's own map, it passes 1,034 m from the airport terminal (section 7).
+- **Missing line 19** matters: the study gives it 21.1 km, and lists it among the lines serving the stadium, the airport and the Gzenaya industrial zone.
 - **Missing line I15** is a 23.8 km regional line.
 - **In our data but not in the study:** `L9`, `L20B`, `L28`, `11A`, `AE` (airport to station), `LI18`, `LI19`, `LI24`. They may have been added after 2019; we could not confirm it.
 - **Lengths agree.** For the 42 shared lines, the median gap between the study's length and ours is 0.4 km. Four lines differ by more than 15%: `L8` (7.6 km in the study, 11.1 km in ours), `L17` (7.2 / 8.8), `L23` (12.1 / 16.7) and `LI7` (11.0 / 23.3). Their routes probably changed.

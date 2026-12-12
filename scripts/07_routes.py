@@ -296,8 +296,10 @@ vias_all["snap_m"] = np.hypot(vm.geometry.x - NODE_M[vnode, 0], vm.geometry.y - 
 say(f"via-points snapped to the drive network: furthest {vias_all['snap_m'].max():.0f} m")
 # ruling 8 of 9 Dec 05:05: the snap distance of every via-point
 for _did, _g in vias_all.sort_values(["desert_id", "via_id"]).groupby("desert_id"):
-    print(f"      desert {int(_did)}: "
-          + ", ".join(f"{v} {m:.0f} m" for v, m in zip(_g["via_id"], _g["snap_m"], strict=True)))
+    print(
+        f"      desert {int(_did)}: "
+        + ", ".join(f"{v} {m:.0f} m" for v, m in zip(_g["via_id"], _g["snap_m"], strict=True))
+    )
 
 
 def via_set(n_hex):
@@ -409,9 +411,11 @@ for t, k in sorted(share.items(), key=lambda kv: -kv[1]):
     flag = "" if t in ROAD_TYPES else "   (not in bus_road_types)"
     print(f"      {t:14s} {k:8.1f} km  {100 * k / total_bus_km:5.1f} %{flag}")
 print(f"      {'on the network':14s} {total_bus_km:8.1f} km  100.0 % (the shares above)")
-print(f"      {'off the network':14s} {off_network_km:8.1f} km  (farther than {BUS_KM_MATCH_M:g} m "
-      f"from any drive edge; {100 * off_network_km / (total_bus_km + off_network_km):.1f} % of "
-      f"all {total_bus_km + off_network_km:.1f} mapped km)")
+print(
+    f"      {'off the network':14s} {off_network_km:8.1f} km  (farther than {BUS_KM_MATCH_M:g} m "
+    f"from any drive edge; {100 * off_network_km / (total_bus_km + off_network_km):.1f} % of "
+    f"all {total_bus_km + off_network_km:.1f} mapped km)"
+)
 dead = [t for t in ROAD_TYPES if share.get(t, 0.0) <= 0]
 if dead:
     raise SystemExit(f"bus_road_types lists {dead}, which carry none of today's bus-km: stop")
@@ -654,6 +658,18 @@ class Cand:
 STEP6 = {}  # n_hex -> [other streets found by leg_ties, variants added]
 FALSE_DETOURS = {}  # n_hex -> [(pickup, vias, pattern, reason)] removed under ruling 8
 SKIPPED = {}  # reason -> relations left out of extensions and reroutes (ruling 10 of 05:05)
+# Review of 12 Dec: why a detour path has no both_ways row, and what became of the everyday
+# candidates of each shuttle path, so that both can be printed and stated in the pull request.
+IN_ONLY_WHY = {}  # (pickup, streets of the way in) -> why the path has no both_ways row
+EV_FATE = {}  # shuttle path signature -> {what happened: number of everyday candidates}
+FATE = {"on": False, "done": False}  # counted once: in the wider run, then while rows are written
+
+
+def fate(sig, what):
+    """Count what happened to one everyday candidate of the shuttle path `sig`."""
+    if FATE["on"] and sig is not None:
+        d = EV_FATE.setdefault(sig, {})
+        d[what] = d.get(what, 0) + 1
 
 
 def chains(dstart, dvv, dend, limit, vnodes, kmax):
@@ -804,22 +820,44 @@ def generate(n_hex):
                 cands.append(v)
                 if c:
                     out = legs_for(stadium, vn[::-1], pn)
-                    if out is not None and sum(x.minutes for x in out) <= d_sp + CAP_MIN + EPS:
+                    in_key = (key, tuple(edges_sequence(v.legs)))
+                    if out is None:
+                        IN_ONLY_WHY.setdefault(in_key, "no way out through the same via-points")
+                    elif sum(x.minutes for x in out) > d_sp + CAP_MIN + EPS:
+                        IN_ONLY_WHY.setdefault(in_key, "the way out is over the generation cap")
+                    else:
                         b = Cand(**{**v.__dict__, "pattern": "both_ways"})
                         b.out_legs = out
                         if uses_street_twice(out):
+                            IN_ONLY_WHY.setdefault(
+                                in_key, "the way out drives a street piece twice (step 10)"
+                            )
                             continue
                         same_out = tuple(edges_sequence(out)) == tuple(uni_out_e)
+                        if same_out and not same_in:
+                            IN_ONLY_WHY.setdefault(
+                                in_key, "the way out is the direct route's way out (ruling 8)"
+                            )
                         if same_in or same_out:
                             # ruling 8: removed from the leg where it equals the direct route.
                             # Way out = direct way out: it is the same bus operation as its
                             # in_only twin. Way in = direct way in: no row is left (no pattern
                             # has a detour on the way out only).
-                            false.append((key, v.vias, "both_ways",
-                                          " and ".join(x for x, f in (("way in = direct way in",
-                                                                       same_in),
-                                                                      ("way out = direct way out",
-                                                                       same_out)) if f)))
+                            false.append(
+                                (
+                                    key,
+                                    v.vias,
+                                    "both_ways",
+                                    " and ".join(
+                                        x
+                                        for x, f in (
+                                            ("way in = direct way in", same_in),
+                                            ("way out = direct way out", same_out),
+                                        )
+                                        if f
+                                    ),
+                                )
+                            )
                             continue
                         cands.append(b)
     for key in PICKUPS:  # ruling C: the fastest direct path under each timing rule, if it differs
@@ -875,11 +913,14 @@ def generate(n_hex):
                         continue
                     lgs = legs_for(an, vn, bn)
                     if lgs is None:
+                        fate(sig, "no path through the via-points")
                         continue
                     direct_ab = P15.dist_pred(an)[0][bn]
                     if sum(x.minutes for x in lgs) > direct_ab + CAP_MIN + EPS:
+                        fate(sig, "over the generation cap")
                         continue
                 if uses_street_twice(lgs):
+                    fate(sig, "drives a street piece twice (step 10)")
                     continue
                 out = legs_for(end_node(b_id), vn[::-1], end_node(a_id))
                 cands.append(Cand("everyday", a_id, b_id, lgs, vids, pickup=key, out_legs=out,
@@ -940,8 +981,11 @@ def generate(n_hex):
             SKIPPED.setdefault("first or last stop is at no terminal", []).append(row.line)
             continue
         if f"term_{ta}" not in END.index or f"term_{tb}" not in END.index:
-            SKIPPED.setdefault("a terminal is not an allowed end (outside the study area or "
-                               "too far from a bus street)", []).append(row.line)
+            SKIPPED.setdefault(
+                "a terminal is not an allowed end (outside the study area or "
+                "too far from a bus street)",
+                [],
+            ).append(row.line)
             continue
         ts[li] = (f"term_{ta}", f"term_{tb}", sids)
     for li, (ta, tb, sids) in ts.items():
@@ -971,8 +1015,9 @@ def generate(n_hex):
     for li, (ta, tb, sids) in ts.items():
         sn = [(k, stop_node[s]) for k, s in enumerate(sids) if s in stop_node]
         if len(sn) < 2:
-            SKIPPED.setdefault("reroutes only: fewer than 2 stops within end_snap_m of a bus "
-                               "street", []).append(lines.iloc[li]["line"])
+            SKIPPED.setdefault(
+                "reroutes only: fewer than 2 stops within end_snap_m of a bus street", []
+            ).append(lines.iloc[li]["line"])
             continue
         gm = lines_m.geometry.iloc[li]
         ks = np.array([k for k, _ in sn])
@@ -1302,6 +1347,7 @@ def path_key(c):
 
 
 def run(n_hex):
+    FATE["on"] = n_hex == VIA_HEX["wider"] and not FATE["done"]
     cands, direct = generate(n_hex)
     out, seen = [], set()
     # one candidate per line on the same streets: keep the one with the fewest via-points
@@ -1315,20 +1361,32 @@ def run(n_hex):
             continue
         c = trim(c) if c.type != "shuttle" else c
         if c.out_legs is not None and uses_street_twice(c.out_legs):
+            if c.type == "everyday":
+                fate(c.parent_sig, "the way out drives a street piece twice (step 10)")
             continue  # step 10, for the way out as well
         sg = path_key(c)
         if sg in seen:
+            if c.type == "everyday":
+                fate(
+                    c.parent_sig, "same streets and ends as a line of a path with fewer via-points"
+                )
             continue
         seen.add(sg)
         out.append(c)
-    say(f"   step 6 (other streets taking no more time, shuttle paths only): {STEP6[n_hex][0]} "
-        f"found, {STEP6[n_hex][1]} variants added")
+    say(
+        f"   step 6 (other streets taking no more time, shuttle paths only): {STEP6[n_hex][0]} "
+        f"found, {STEP6[n_hex][1]} variants added"
+    )
     fl = FALSE_DETOURS[n_hex]
-    say(f"   ruling 8 (a detour whose streets on a leg are the direct route's): {len(fl)} shuttle "
+    say(
+        f"   ruling 8 (a detour whose streets on a leg are the direct route's): {len(fl)} shuttle "
         f"rows removed; everyday lines built on such a path and on no other path removed: "
-        f"{len(false_ev - seen)}")
+        f"{len(false_ev - seen)}"
+    )
     for key, vids, pat, why in fl:
         print(f"      {key} via {list(vids)} {pat}: {why}")
+    if FATE["on"]:
+        FATE["on"], FATE["done"] = False, True
     return out, direct
 
 
@@ -1408,6 +1466,9 @@ def existing_part_m(c):
 
 
 rows, stop_rows, dropped_short, DROPPED = [], [], 0, {}
+JOIN_KM = []  # km of the straight steps joining today's line to the new streets, per candidate
+FATE["on"] = True  # the candidates dropped while the rows are written
+PATH_IN = {}  # path_id -> (pickup, streets of the way in, via list) of its shuttle rows
 LOOPS = []  # (type, line, metres, base set, far) of the candidates dropped for a real loop
 REPEATS = []  # (type, line, metres, base set) kept with a repeat of end_snap_m or less (ruling 9)
 STUBS = []  # (type, metres trimmed) of the candidates whose junction stub was trimmed (ruling 5)
@@ -1418,6 +1479,8 @@ for sg in sig_list:
     pk = sg
     asm = assemble(c)
     if asm is None:
+        if c.type == "everyday":
+            fate(c.parent_sig, "no stored path")
         continue
     path_m, line, kept, lo, hi, stub_in, stub_out, on_kept = asm
     ln = lines.iloc[c.existing] if c.existing is not None else None
@@ -1430,6 +1493,8 @@ for sg in sig_list:
     if loop_m > END_SNAP_M:
         LOOPS.append((c.type, None if ln is None else ln["line"], loop_m, pk in base_sigs,
                       loop_far))  # fmt: skip
+        if c.type == "everyday":
+            fate(c.parent_sig, "a real loop (ruling 9)")
         continue
     if loop_m > 0:
         REPEATS.append((c.type, None if ln is None else ln["line"], loop_m, pk in base_sigs))
@@ -1440,6 +1505,12 @@ for sg in sig_list:
     in_km = (sum(lg.km for lg in c.legs) + line_part_km(c)
              - km_trimmed(c.legs, stub_in, stub_out))  # fmt: skip
     length_km = drive_km(c.legs) - (stub_in + stub_out) / 1000.0 + existing_part_m(c) / 1000.0
+    if c.type in ("extension", "reroute"):
+        # Review of 12 Dec: the stored path joins today's line to the first street of the new
+        # part by a short straight step (the snap of the join to a street node, end_snap_m at
+        # most). The bus drives it, so the length is the stored path's, not the sum of the parts.
+        JOIN_KM.append(line.length / 1000.0 - length_km)
+        length_km = line.length / 1000.0
     minutes_in = length_km / SPEED_KMH * 60.0
     extra_in = extra_out = None
     if c.type == "shuttle":
@@ -1458,6 +1529,7 @@ for sg in sig_list:
         out_km = sum(lg.km for lg in c.out_legs) + line_part_km(c)
     if c.type == "shuttle":
         path_id = SHUTTLE_PATH[(c.pickup, sg[7], c.direct_rule)]
+        PATH_IN[path_id] = (c.pickup, sg[7], list(c.vias), c.direct_rule)
         sh_path = None
     else:
         path_id = None
@@ -1484,6 +1556,8 @@ for sg in sig_list:
         if len(st) < 2 or bad:
             dropped_short += 1
             DROPPED[c.type] = DROPPED.get(c.type, 0) + 1
+            if c.type == "everyday":
+                fate(c.parent_sig, "two stops closer than min_stop_spacing_m")
             counter[f"{prefix[c.type]}_{name}"] -= 1
             continue
         for seq, (p, sid, xy, is_end) in enumerate(st, start=1):
@@ -1504,6 +1578,39 @@ for sg in sig_list:
         "shuttle_path_id": sh_path, "direct_rule": c.direct_rule, "repeat_m": loop_m,
         "geometry": LineString(coords_ll),
     })  # fmt: skip
+FATE["on"] = False
+if JOIN_KM:
+    jk = np.array(JOIN_KM)
+    say(
+        f"extensions and reroutes: length_km is the stored path's length, which includes the "
+        f"straight steps joining today's line to the new streets: {int((jk > 0.001).sum())} of "
+        f"{len(jk)} candidates have such a step, median {np.median(jk[jk > 0.001]) * 1000:.0f} m, "
+        f"largest {jk.max() * 1000:.0f} m"
+    )
+_pat = {}
+for _r in rows:
+    if _r["type"] == "shuttle":
+        _pat.setdefault(_r["path_id"], set()).add(_r["pattern"])
+_alone = sorted(pid for pid, pats in _pat.items() if pats == {"in_only"})
+say(f"shuttle paths stored with the detour on the way in only (no both_ways row): {len(_alone)}")
+for pid in _alone:
+    key, edges, vids, _ = PATH_IN[pid]
+    print(f"      {pid} via {vids}: {IN_ONLY_WHY.get((key, edges), 'reason not recorded')}")
+_with_line = {_r["shuttle_path_id"] for _r in rows if _r["type"] == "everyday"}
+_fates = {}
+for (key, vids, edges), what in EV_FATE.items():
+    pid = SHUTTLE_PATH.get((key, edges, None if vids else "uniform"))
+    for k_, n_ in what.items():
+        _fates.setdefault(pid, {})[k_] = _fates.setdefault(pid, {}).get(k_, 0) + n_
+# the everyday line of a direct path is built on the uniform direct path only (see generate())
+_no_line = sorted(
+    pid for pid, (_, _, _, rule) in PATH_IN.items()
+    if pid not in _with_line and rule in (None, "uniform")
+)  # fmt: skip
+say(f"shuttle paths with no everyday line of their own: {len(_no_line)}")
+for pid in _no_line:
+    print(f"      {pid} via {PATH_IN[pid][2]}: everyday candidates tried and not kept: "
+          f"{_fates.get(pid) or 'none was generated'}")  # fmt: skip
 if STUBS:
     sm = np.array([m for _, m in STUBS])
     by_t = pd.Series([t for t, _ in STUBS]).value_counts().to_dict()
@@ -1514,14 +1621,18 @@ if STUBS:
 if KEPT_ONLY:
     say(f"candidates repeating pieces only inside the kept parts of today's lines (exempt): "
         f"{sum(KEPT_ONLY.values())} {KEPT_ONLY}")  # fmt: skip
-say(f"ruling 9 of 05:05: a piece of street driven again in the same direction, with a use on the "
+say(
+    f"ruling 9 of 05:05: a piece of street driven again in the same direction, with a use on the "
     f"new streets, is kept up to end_snap_m = {END_SNAP_M:g} m repeated (column repeat_m) and "
-    f"dropped above it")
+    f"dropped above it"
+)
 if REPEATS:
     rp = pd.DataFrame(REPEATS, columns=["type", "line", "metres", "base"])
-    say(f"{len(rp)} candidates kept with a repeat of {END_SNAP_M:g} m or less; "
+    say(
+        f"{len(rp)} candidates kept with a repeat of {END_SNAP_M:g} m or less; "
         f"{int(rp['base'].sum())} of them in the base set; repeated metres per candidate: median "
-        f"{rp['metres'].median():.0f}, max {rp['metres'].max():.0f}")
+        f"{rp['metres'].median():.0f}, max {rp['metres'].max():.0f}"
+    )
     print(f"      by type: {rp['type'].value_counts().to_dict()}")
     print(f"      by line: {rp['line'].fillna('-').value_counts().to_dict()}")
 else:
@@ -1676,7 +1787,7 @@ for r in routes.itertuples():
         on_k = np.zeros(len(xy) - 1, bool)
         on_k[: max(head - 1, 0)] = True
         if r.type == "reroute" and tail_n >= 2:
-            on_k[len(on_k) - (tail_n - 1):] = True
+            on_k[len(on_k) - (tail_n - 1) :] = True
     else:
         on_k = np.zeros(len(xy) - 1, bool)
     measured = loop_metres(xy, on_k)[0]
@@ -1727,10 +1838,12 @@ for typ in ("extension", "reroute"):
     if g.empty:
         continue
     by_line = g["existing_line"].value_counts()
-    print(f"  {typ}: {len(g)} rows on {by_line.size} lines ({g['existing_route_id'].nunique()} "
-          f"relations); {by_line.index[0]} holds {by_line.iloc[0]} ({100 * by_line.iloc[0] / len(g):.0f}"
-          f" %); the 5 largest lines hold {100 * by_line.iloc[:5].sum() / len(g):.0f} % "
-          f"({', '.join(f'{k} {v}' for k, v in by_line.iloc[:5].items())})")
+    print(
+        f"  {typ}: {len(g)} rows on {by_line.size} lines ({g['existing_route_id'].nunique()} "
+        f"relations); {by_line.index[0]} holds {by_line.iloc[0]} ({100 * by_line.iloc[0] / len(g):.0f}"
+        f" %); the 5 largest lines hold {100 * by_line.iloc[:5].sum() / len(g):.0f} % "
+        f"({', '.join(f'{k} {v}' for k, v in by_line.iloc[:5].items())})"
+    )
 n_rel = len(lines)
 used_rel = set(routes.loc[routes["type"].isin(["extension", "reroute"]), "existing_route_id"])
 print(f"  line relations left out of extensions and reroutes (of {n_rel} mapped relations):")
@@ -1739,9 +1852,11 @@ for why, lst in SKIPPED.items():
 no_row = sorted({str(ln_) for ln_, osm in zip(lines["line"], lines["osm_route_id"], strict=True)
                  if int(osm) not in used_rel})  # fmt: skip
 n_no_row = int((~lines["osm_route_id"].astype("int64").isin(used_rel)).sum())
-print(f"      {n_no_row} relations have no extension and no reroute in the table (the ones above, "
-      f"and those with no candidate within the limits or whose candidates were all dropped): "
-      f"lines {', '.join(no_row)}")
+print(
+    f"      {n_no_row} relations have no extension and no reroute in the table (the ones above, "
+    f"and those with no candidate within the limits or whose candidates were all dropped): "
+    f"lines {', '.join(no_row)}"
+)
 # ruling 8 of 05:05: routes that do not enter a desert they list a via-point of
 via_desert_all = dict(zip(vias_all["via_id"], vias_all["desert_id"], strict=True))
 routes_m_ = routes.to_crs(METRIC)
@@ -1754,9 +1869,11 @@ for r in routes_m_.itertuples():
     for did in miss:
         by_desert[did] = by_desert.get(did, 0) + 1
 n_listing = int(sum(len(v) > 0 for v in routes["via"]))
-print(f"  routes that do not enter a desert they list (ruling 8): {sum(not_in.values())} of "
-      f"{n_listing} routes with via-points; by type {not_in}; routes not entering each listed "
-      f"desert {dict(sorted(by_desert.items()))}")
+print(
+    f"  routes that do not enter a desert they list (ruling 8): {sum(not_in.values())} of "
+    f"{n_listing} routes with via-points; by type {not_in}; routes not entering each listed "
+    f"desert {dict(sorted(by_desert.items()))}"
+)
 missing = [t for t in ORDER if (routes["type"] == t).sum() == 0]
 no_direct = [
     k for k in PICKUPS if ((routes["pickup"] == k) & (routes["pattern"] == "direct")).sum() == 0
@@ -1874,7 +1991,10 @@ for h in legend.legend_handles:  # the legend shows full colours, the map stays 
 ax.annotate(
     "Sources: road network, roundabouts and bus lines © OpenStreetMap contributors (ODbL); "
     "desert hexagons from HCP RGPH 2024 and GHSL (CC BY 4.0).",
-    xy=(0, -0.02), xycoords="axes fraction", fontsize=8, va="top",
+    xy=(0, -0.02),
+    xycoords="axes fraction",
+    fontsize=8,
+    va="top",
 )
 ax.set_axis_off()
 FIGURES.mkdir(exist_ok=True)

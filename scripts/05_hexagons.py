@@ -93,9 +93,11 @@ SMALL_BASE = (
     "gain in built-up surface is a large ratio. The layer is used as it is, not checked on imagery."
 )
 DOUBLED = (
-    "built-up surface more than doubled, from 3.7% to 7.8% of the hexagon: still a low share, "
-    "but a gain of 32,634 m² that is the layer's own figure, not checked on imagery."
+    "built-up surface more than doubled from a base of 1% of the hexagon or more (the shares and "
+    "the gain in m² are printed below from the layer): the layer's own figure, not checked on "
+    "imagery."
 )
+SMALL_BASE_SHARE = 0.01  # a 'small base' is under 1% of the hexagon built-up in 2015 (checked)
 EXPLAINED_OUTSIDE = {
     "88391a0361fffff": SMALL_BASE,
     "88391a182bfffff": SMALL_BASE,
@@ -350,6 +352,21 @@ if unexplained.any():
         f"{int(unexplained.sum())} hexagons that have no explanation in this script:\n"
         f"{outside_detail(unexplained).round(3).to_string()}"
     )
+# The reason typed for each listed hexagon is checked, not only its presence (bias audit of
+# this ticket, finding 2): a 'small base' must be under SMALL_BASE_SHARE in 2015, a 'doubled'
+# one at or above it with growth over 100%.
+for hex_id, reason in EXPLAINED_OUTSIDE.items():
+    if hex_id not in hexagons.index or not outside.get(hex_id, False):
+        continue
+    base_share = sums.loc[hex_id, "share_built_2015"]
+    if reason is SMALL_BASE and not base_share < SMALL_BASE_SHARE:
+        problems.append(
+            f"{hex_id} is listed as a small base, but {base_share:.2%} of it was built-up in 2015"
+        )
+    if reason is DOUBLED and not (
+        base_share >= SMALL_BASE_SHARE and hexagons.loc[hex_id, "built_growth_2015_2020"] > 1
+    ):
+        problems.append(f"{hex_id} is listed as doubled, but its figures do not say so")
 if (hexagons["lines_within_500m"] < 0).any() or (hexagons["km_to_centre"] < 0).any():
     problems.append("lines_within_500m or km_to_centre is negative")
 if (hexagons["population"] < 0).any():
@@ -384,8 +401,29 @@ print(
 growth_known = hexagons["built_growth_2015_2020"].dropna()
 print(
     f"Test 4: built-up growth from {growth_known.min():+.1%} to {growth_known.max():+.1%} "
-    f"(median {growth_known.median():+.1%}); outside the range: {int(outside.sum())} hexagons, "
-    f"all explained below"
+    f"(median over all {len(growth_known)} hexagons {growth_known.median():+.1%}; over the "
+    f"{n_res} with residents "
+    f"{hexagons.loc[with_residents, 'built_growth_2015_2020'].median():+.1%}); outside the "
+    f"range: {int(outside.sum())} hexagons, each listed below with a reason that describes the "
+    f"arithmetic and is not checked on imagery"
+)
+print(
+    "  The lower bound of this test cannot fail: the layer never decreases between epochs "
+    f"({int((growth_known < 0).sum())} hexagons below 0). 'No negative growth' is a property "
+    "of the product, not a finding about Tangier."
+)
+zone_built = sums.join(hexagons["zone"]).groupby("zone")[["built_2015", "built_2020"]].sum()
+zone_growth = (zone_built["built_2020"] / zone_built["built_2015"] - 1).sort_values(ascending=False)
+print(
+    "  Built-up growth as one ratio per zone (sum of 2020 / sum of 2015), the reliable scale: "
+    + ", ".join(f"{z} {g:+.1%}" for z, g in zone_growth.items())
+    + f"; study area {sums['built_2020'].sum() / sums['built_2015'].sum() - 1:+.1%}"
+)
+small = with_residents & (sums["share_built_2015"] < SMALL_BASE_SHARE)
+print(
+    f"  Small base: {int(small.sum())} of {n_res} hexagons with residents had under "
+    f"{SMALL_BASE_SHARE:.0%} of their surface built-up in 2015, so the ratio per hexagon rests "
+    "on a small denominator in that many; it is reliable per zone, not per hexagon."
 )
 grown_from_nothing = zero_base & (sums["built_2020"] > 0)
 print(
@@ -435,8 +473,35 @@ print(
     f"(it would be {density_whole_hexagon[cut & with_residents].median():,.0f} per km² "
     "divided by the whole hexagon)"
 )
-print("Summary of the features, hexagons with residents:")
+print("Summary of the features, hexagons with residents (one row per hexagon, NOT per resident):")
 print(hexagons.loc[with_residents, ["population", *FEATURES]].describe().round(2).to_string())
+# A hexagon is not a unit of people: residents behind every count (bias audit, finding 1).
+timed = cells[(cells["population"] > 0) & cells["walk_min"].notna()].sort_values("walk_min")
+cum = timed["population"].cumsum() / timed["population"].sum()
+w_median = float(timed["walk_min"].to_numpy()[int(np.searchsorted(cum.to_numpy(), 0.5))])
+w_mean = float((timed["walk_min"] * timed["population"]).sum() / timed["population"].sum())
+hw = hexagons.loc[with_residents]
+print(
+    f"Walk to the nearest stop: per resident, median {w_median:.1f} min and mean {w_mean:.1f} "
+    f"min; per hexagon, median {hw['walk_min'].median():.1f} and mean {hw['walk_min'].mean():.1f}"
+)
+
+
+def behind(mask: pd.Series, what: str) -> None:
+    people = hw.loc[mask, "population"].sum()
+    print(
+        f"  {int(mask.sum())} of {len(hw)} hexagons {what}: {people:,.0f} residents "
+        f"({people / total:.1%})"
+    )
+
+
+behind(hw["walk_min"] > 10, "have a mean walk over 10 minutes")
+behind(hw["lines_within_500m"] == 0, "have no line within 500 m of their centre")
+behind(hw["population"] < 1, "hold under 1 resident")
+behind(hw["population"] < 100, "hold under 100 residents")
+print(
+    "  Figures per hexagon are not figures per resident: give residents, never a share of hexagons."
+)
 print(
     f"The three HCP rates are the same for every hexagon of a zone: "
     f"{hexagons[RATES].drop_duplicates().shape[0]} different combinations in {hexagons['zone'].nunique()} zones"

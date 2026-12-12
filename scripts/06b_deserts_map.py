@@ -154,6 +154,41 @@ print(
 
 
 HEX_ID = re.compile(r"^[0-9a-f]{15}$")
+YES_NO = {"yes", "no"}
+# the cells a person types for each hexagon: built-up housing, share of housing, bus stop inside
+# the hexagon, bus stop visible outside it, verdict, read by
+EMPTY_READING = [""] * 6
+
+
+def tally(found):
+    """Rows that count, rows that pass, hexagons that do not pass, rows not counted with the
+    reason, and rows filled wrongly. A row counts only when a named person read it: a row with
+    an empty 'Read by' cell or one labelled as an AI agent's is not counted, and a verdict
+    starting with 'unclear' does not pass (bias audit of ticket 09, finding 5)."""
+    counted, passing, failing, not_counted, wrong = 0, 0, [], [], []
+    for hex_id, typed in found.items():
+        built, _, bus, bus_out, verdict, read_by = (t.strip() for t in typed)
+        built, bus, bus_out = built.lower(), bus.lower(), bus_out.lower()
+        if not built and not bus:
+            continue
+        if built not in YES_NO or bus not in YES_NO or (bus_out and bus_out not in YES_NO):
+            wrong.append(
+                f"hexagon {hex_id}: 'built-up housing' and the two 'bus stop' cells must each "
+                f"be yes or no, found '{typed[0]}', '{typed[2]}' and '{typed[3]}'"
+            )
+            continue
+        if not read_by:
+            not_counted.append(f"{hex_id}: the 'Read by' cell is empty")
+            continue
+        if "ai agent" in read_by.lower():
+            not_counted.append(f"{hex_id}: read by an AI agent, to be redone by a teammate")
+            continue
+        counted += 1
+        if built == "yes" and bus == "no" and not verdict.lower().startswith("unclear"):
+            passing += 1
+        else:
+            failing.append(hex_id)
+    return counted, passing, failing, not_counted, wrong
 
 
 def kept_readings(path, wanted_ids):
@@ -163,7 +198,7 @@ def kept_readings(path, wanted_ids):
     found = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) == 5 and HEX_ID.match(cells[0].strip("`")):
+        if len(cells) == 1 + len(EMPTY_READING) and HEX_ID.match(cells[0].strip("`")):
             found[cells[0].strip("`")] = cells[1:]
     if set(found) != set(wanted_ids):
         if found:
@@ -180,16 +215,7 @@ readings = kept_readings(doc_path, check.hex_id)
 
 # How many of the 5 rows a person has filled in so far. The figure may say "checked on imagery"
 # only when all 5 are filled (bias audit of ticket 09, finding 1).
-rows_filled = sum(
-    1
-    for typed in readings.values()
-    if typed[0].strip().lower() in ("yes", "no") and typed[1].strip().lower() in ("yes", "no")
-)
-rows_passing = sum(
-    1
-    for typed in readings.values()
-    if typed[0].strip().lower() == "yes" and typed[1].strip().lower() == "no"
-)
+rows_filled, rows_passing, rows_failing, rows_not_counted, rows_wrong = tally(readings)
 if rows_filled == N_CHECK:
     IMAGERY_LEGEND = "Hexagons checked on imagery (1 to 5)"
     IMAGERY_NOTE = (
@@ -461,6 +487,17 @@ handles = []
 walk_limit = assumptions["desert_walk_minutes"]["values"][0]
 share_far = assumptions["desert_min_share_far"]["values"][0]
 far_residents = assumptions["desert_min_far_residents"]["values"][0]
+# how much of the problem the hatched groups hold (bias audit of ticket 09, finding 2)
+cells = gpd.read_parquet(PROCESSED / "population_cells.parquet")
+all_residents = float(cells.population.sum())
+all_far = float(cells.population[cells.walk_min > walk_limit].sum())
+far_in_groups = float(centres.residents_far.sum())
+desert_all = float(hexes.loc[hexes.is_desert, "population"].sum())
+_per = [
+    f"D{int(r.desert_id)} {r.residents:,.0f}" for r in centres.sort_values("desert_id").itertuples()
+]
+_chunks = [_per[:2]] + [_per[n : n + 4] for n in range(2, len(_per), 4)]
+per_group = ",\n".join(", ".join(chunk) for chunk in _chunks) + "."
 handles.append(
     Patch(
         facecolor="white",
@@ -468,8 +505,11 @@ handles.append(
         hatch="////",
         linewidth=1.8,
         label=f"Transport desert, groups D1 to D{n_groups}:\n"
-        f"{int(hexes.is_desert.sum())} hexagons, "
-        f"{hexes.loc[hexes.is_desert, 'population'].sum():,.0f} residents.\n"
+        f"{int(hexes.is_desert.sum())} hexagons, {desert_all:,.0f} residents, of whom\n"
+        f"{far_in_groups:,.0f} beyond {walk_limit:g} min: {far_in_groups / all_far:.0%} of the "
+        f"{all_far:,.0f}\n"
+        f"such residents, {desert_all / all_residents:.1%} of all residents.\n"
+        f"Residents per group: {per_group}\n"
         f"Rule: at least {share_far:.0%} of a hexagon's residents\n"
         f"walk over {walk_limit:g} min to a 2030 stop; joined\n"
         f"hexagons with {far_residents:,.0f}+ such residents",
@@ -517,9 +557,9 @@ handles += [
 legend = panel.legend(
     handles=handles,
     loc="upper left",
-    fontsize=10,
+    fontsize=9.5,
     frameon=False,
-    labelspacing=0.85,
+    labelspacing=0.6,
     handlelength=2.0,
     borderaxespad=0,
 )
@@ -533,7 +573,8 @@ panel.text(
     0.0,
     "Lines and stops shown are today's network;\nthe 2029 rapid-bus line is not drawn.\n"
     "The desert rule uses the 2030 stops.\n"
-    "Residents: HCP 2024 totals spread over\nthe grid by the GHSL 2020 pattern.",
+    "Residents: HCP 2024 totals spread over\nthe grid by the GHSL 2020 pattern.\n"
+    "Hatched area is not proportional to residents.",
     fontsize=9,
     va="bottom",
     ha="left",
@@ -631,10 +672,30 @@ for _, row in check_m.iterrows():
 
 HEADER_VERDICT = [
     "Built-up housing (yes/no)",
-    "Bus stop in view (yes/no)",
+    "About what share of the hexagon is housing (%)",
+    "Bus stop in view inside the hexagon (yes/no)",
+    "Bus stop visible on the same screen outside the hexagon (yes/no)",
     "Verdict",
     "Read by, date, imagery source and its date",
 ]
+# What our own tables say about each of the 5 hexagons, for the comparison table (bias audit of
+# ticket 09, findings 3 and 4): grid cells with residents, cells on industrial land, and the
+# nearest stop of the 2030 table, which is the one the desert rule uses.
+cells_m = cells.to_crs(METRIC)
+cells_m["geometry"] = cells_m.geometry.centroid
+cells_hex = gpd.sjoin(cells_m, check_m[["hex_id", "geometry"]], predicate="within", how="inner")
+grid = cells_hex.groupby("hex_id").agg(
+    cells=("cell_id", "size"),
+    with_residents=("population", lambda v: int((v > 0).sum())),
+    industrial=("on_industrial_land", "sum"),
+    ghs=("ghs_population", "sum"),
+)
+stops_2030 = gpd.read_parquet(PROCESSED / "bus_stops_2030.parquet")
+stops_2030_m = stops_2030[stops_2030.n_lines > 0].to_crs(METRIC)
+nearest_2030, edge_2030 = {}, {}
+for _, row in check_m.iterrows():
+    nearest_2030[row.hex_id] = float(stops_2030_m.distance(row.geometry.centroid).min())
+    edge_2030[row.hex_id] = float(stops_2030_m.distance(row.geometry).min())
 
 
 def corners(hex_id):
@@ -656,12 +717,18 @@ for _, r in check.iterrows():
         f"| [Esri Wayback (dated imagery)](https://livingatlas.arcgis.com/wayback/#mapCenter={r.lon:.5f}%2C{r.lat:.5f}%2C{CHECK_IMAGERY_ZOOM}) "
         f"| [OpenStreetMap](https://www.openstreetmap.org/#map={CHECK_IMAGERY_ZOOM}/{r.lat:.5f}/{r.lon:.5f}) |"
     )
-    typed = readings.get(r.hex_id, ["", "", "", ""])
+    typed = readings.get(r.hex_id, EMPTY_READING)
     rows_read.append(f"| `{r.hex_id}` | " + " | ".join(typed) + " |")
+    g = grid.loc[r.hex_id]
     rows_compare.append(
-        f"| {r.number} | `{r.hex_id}` | {int(stops_in.get(r.hex_id, 0))} | {nearest[r.hex_id]:,.0f} "
+        f"| {r.number} | `{r.hex_id}` | {int(g.with_residents)} of {int(g.cells)} "
+        f"| {int(g.industrial)} | {int(stops_in.get(r.hex_id, 0))} | {nearest[r.hex_id]:,.0f} "
+        f"| {nearest_2030[r.hex_id]:,.0f} | {edge_2030[r.hex_id]:,.0f} "
         f"| {r.walk_min:.1f} | {int(r.lines_within_500m)} |"
     )
+first = check.iloc[0]
+g1 = grid.loc[first.hex_id]
+near_edge = sorted(edge_2030[h] for h in check.hex_id if 0 < edge_2030[h] <= 150)
 
 doc = f"""# Satellite check of 5 desert hexagons
 
@@ -702,25 +769,45 @@ the bottom of the map.
 - **Built-up housing:** `yes` when most of the hexagon is houses or apartment blocks; `no` when it is
   mostly fields, bare land, forest, industry or a large single site. Any other word is rejected by the
   script.
-- **Bus stop in view:** `yes` when a bus stop or shelter can be seen from the imagery or from street
-  view inside the hexagon; `no` otherwise. Do not look at the table below before filling this in.
+- **About what share of the hexagon is housing:** a rough percentage, by eye. It is recorded, not
+  tested: it shows how much of the hexagon the word `yes` stands for.
+- **Bus stop in view inside the hexagon:** `yes` when a bus stop or shelter can be seen from the
+  imagery or from street view inside the hexagon; `no` otherwise. Do not look at the table below
+  before filling this in.
+- **Bus stop visible on the same screen outside the hexagon:** `yes` or `no`. It is recorded, not
+  tested: stops lie just outside the edge of several of these hexagons.
 - **Verdict:** `real desert` (built-up housing and no bus stop in view), `not a desert`, or `unclear`
   with a few words why.
 - **Read by:** name, date, imagery source and the date of the image. A reading made by an AI agent
   must be labelled "read by an AI agent on <date>, to be redone by a teammate" and does not
   replace a teammate's.
 
-Merge test: at least 4 of the 5 are `yes` for built-up housing and `no` for bus stop in view.
+Merge test: at least 4 of the 5 are `yes` for built-up housing and `no` for bus stop in view
+inside the hexagon. A row counts only when its last cell names the person who read it; a row
+labelled as an AI agent's is not counted, and a verdict starting with `unclear` does not pass.
+If fewer than 4 pass, that is a stop-and-discuss, not a reason to change the wording above,
+which was written before any reading.
 
 | Hexagon | {" | ".join(HEADER_VERDICT)} |
-|---|---|---|---|---|
+|---|---|---|---|---|---|---|
 {chr(10).join(rows_read)}
 
 ## For comparison, after reading (from our tables, not from imagery)
 
-| # | Hexagon | OSM bus stops on a line inside it | Straight-line distance, centre to nearest stop (m) | Mean walk to a stop (min) | Lines with a stop within 500 m of the centre |
-|---|---|---|---|---|---|
+| # | Hexagon | Grid cells with residents, of the cells in it | Cells on OpenStreetMap industrial land | Today's OpenStreetMap stops on a line inside it | Centre to the nearest of today's stops (m, straight line) | Centre to the nearest stop of the 2030 table (m) | Edge of the hexagon to the nearest stop of the 2030 table (m; 0 = inside) | Mean walk to a stop of the 2030 table (min) | Today's lines with a stop within 500 m of the centre |
+|---|---|---|---|---|---|---|---|---|---|
 {chr(10).join(rows_compare)}
+
+The desert rule and the mean walk use the 2030 stop table (today's mapped stops, line 19 as
+drawn, the planned rapid bus); the stop counts and the lines are today's OpenStreetMap stops.
+
+**Limits to name in the report.** A "built-up housing" reading confirms that people live in the
+hexagon, not how many: hexagon 1 carries {first.population:,.0f} residents,
+{first.population / g1.ghs:.1f} times the GHSL 2020 count for the same cells, and
+{int(g1.industrial)} of its {int(g1.cells)} grid cells are on industrial land. A bus stop is
+rarely visible on satellite imagery, so "no bus stop in view" cannot catch a stop missing from
+OpenStreetMap; a stop of the 2030 table lies {near_edge[0]:,.0f} to {near_edge[-1]:,.0f} m
+outside the edge of {len(near_edge)} of the 5 hexagons.
 
 A mismatch between a reading and this table is not an error to hide: OpenStreetMap may miss a stop
 (see `docs/bus-data-check.md`), or imagery may show a stop that is not on a line.
@@ -732,24 +819,11 @@ doc_path.write_text(doc, encoding="utf-8")
 print(f"\nWrote {doc_path.relative_to(ROOT)} ({N_CHECK} hexagons)")
 
 # ---------------------------------------------------------------- 6. the satellite-check test
-YES_NO = {"yes", "no"}
-filled, passes, fails = 0, 0, []
-for hex_id, typed in readings.items():
-    built, bus = typed[0].strip().lower(), typed[1].strip().lower()
-    if not built and not bus:
-        continue
-    if built not in YES_NO or bus not in YES_NO:
-        problems.append(
-            f"hexagon {hex_id}: 'built-up' and 'bus stop' must each be yes or no, "
-            f"found '{typed[0]}' and '{typed[1]}'"
-        )
-        continue
-    filled += 1
-    if built == "yes" and bus == "no":
-        passes += 1
-    else:
-        fails.append(hex_id)
+filled, passes, fails = rows_filled, rows_passing, rows_failing
+problems.extend(rows_wrong)
 print("\nSatellite check (done by a person)")
+for line in rows_not_counted:
+    print(f"  not counted: {line}")
 if filled == 0:
     print(
         f"  not done yet: 0 of {N_CHECK} rows filled in docs/desert-check.md. The merge test "
@@ -757,7 +831,8 @@ if filled == 0:
     )
 else:
     print(
-        f"  rows filled: {filled} of {N_CHECK}; built-up housing and no bus stop in view: {passes}"
+        f"  rows read by a named person: {filled} of {N_CHECK}; built-up housing, no bus stop "
+        f"in view inside the hexagon and a verdict that is not 'unclear': {passes}"
     )
     if passes + (N_CHECK - filled) < 4:
         problems.append(

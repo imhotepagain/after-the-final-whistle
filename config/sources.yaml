@@ -134,6 +134,42 @@ matches_tangier_no_schedule:
     (fifa_bid_evaluation_2030) gives a match count per stadium. How the range in
     config/assumptions.yaml (matches_in_tangier) was built is in its basis.
 
+# ---- ticket 19 (#26)
+osm_drive_network:
+  name: OpenStreetMap drivable streets (osmnx network_type 'drive')
+  url: https://overpass-api.de/api/interpreter
+  licence: ODbL (attribute OpenStreetMap contributors)
+  pulled: 2026-12-08
+  notes: >
+    Downloaded by scripts/03b_bus_network_2030.py (osmnx graph_from_polygon, network_type
+    'drive', not filtered) over the study area + 1 km and cached in
+    data/raw/drive_network.graphml: 22,149 junctions and 60,438 directed links on 8 Dec 2026.
+    Used to fill the gaps of the mapped bus routes and to draw line 19 and the rapid-bus
+    corridor. Ticket 10 reuses the same file.
+
+bhns_tangier_busway:
+  name: "Bladi.net, 4 Aug 2025: the Tangier busway (BHNS), its streets and opening date"
+  url: https://www.bladi.net/busway-arrive-tanger-faut-savoir,116135.html
+  licence: Press article (cite)
+  pulled: 2026-11-30
+  notes: >
+    One 22 km line from the Mohammed VI university hospital to Tanja Balia, along Avenue des
+    Forces Armées Royales, Moulay Ismail, Idriss I and the Malabata road; trial running from
+    1 Nov 2028, opening 1 Jan 2029 (docs/bus-data-check.md, section 4). The stations and the
+    exact alignment are not published: scripts/03b_bus_network_2030.py draws an approximation
+    from these four street names.
+
+line_19_map:
+  name: "TrackBest-3S L4.1 (UPM, June 2024), figure 101: route of line 19, Nouvelle Ville Ibn Batouta - Castilla"
+  url: https://blogs.upm.es/trackbest-3stransyt-projects/wp-content/uploads/sites/874/2024/06/L-4.1-Diagnostic-Initial-du-Cas-dEtude-de-Tanger.pdf
+  licence: Published study (cite)
+  pulled: 2026-12-08
+  notes: >
+    Page 73 (route map, as Alsa ran the line in 2018-2019), page 21 (21.1 km) and page 17 (lines
+    serving the stadium, the airport and the Gzenaya industrial zone). 16 waypoints were read off
+    the map by hand (LINE_19_WAYPOINTS in scripts/03b_bus_network_2030.py). The study gives 26
+    stops about 800 m apart; the drawn line has stops about every 400 m, as ticket 19 asks.
+
 ghs_pop:
   name: GHSL population grid, 100 m, epoch 2020 (GHS-POP R2023A)
   url: https://human-settlement.emergency.copernicus.eu/download.php

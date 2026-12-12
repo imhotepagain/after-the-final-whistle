@@ -185,6 +185,29 @@ walk_threshold_minutes:
   unit: minutes on foot; a resident within this time of a stop counts as within reach
   basis: The usual 400 to 800 m catchment of a bus stop, at 4.5 km/h.
 
+# ---- ticket 19 (#26): the bus network of 2030
+rapid_bus_station_spacing_m:
+  values: [500]
+  role: fixed
+  unit: metres between two stations of the planned rapid-bus line (BHNS), along its path
+  basis: >
+    Ticket 19 step 3 ("a station about every 500 m"). The real stations are not published
+    (docs/bus-data-check.md, section 4), so they are placed at equal intervals from end to end.
+    Not varied: closer stations would put more residents near the line and shrink the
+    transport deserts further, which works against our routes.
+
+rapid_bus_in_2030:
+  values: [true]
+  alternatives: [false]
+  role: fixed
+  unit: whether the planned rapid-bus line runs in 2030 (true = its stations count as stops)
+  basis: >
+    Main case true: the line is due to open on 1 January 2029, before the World Cup (Bladi,
+    4 Aug 2025; docs/bus-data-check.md, section 4). It is the cautious choice: the line shrinks
+    the deserts and so works against our routes. Alternative false ("it is not built"): drop
+    the rows of data/processed/bus_stops_2030.parquet whose source is rapid_bus_planned. Kept
+    as one value here, so the number of assumption sets does not double.
+
 growth_pace:
   values: [0, 0.5, 1]
   role: order

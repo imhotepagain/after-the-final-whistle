@@ -187,10 +187,12 @@ walk_detour_factor:
   unit: walking distance divided by straight-line distance
   basis: >
     Usual planning factor for a street network (docs/plan.md §5: "straight-line distance
-    x 1.3"). Used only for a cell that cannot reach the walking network (walk_snap_max_m
-    below); every other cell is measured on the network. Fixed, not varied: it concerns
-    well under 1% of residents. A larger factor would lengthen their time, so 1.3 is not
-    chosen to enlarge the deserts.
+    x 1.3"). Used in two places: for a cell further than walk_snap_max_m from any street
+    (706 residents), and for a cell that contains a stop, which takes the shorter of the
+    network walk and the straight line to that stop x 1.3 (it shortens 539 cells holding
+    68,303 residents; 52 of them were beyond 10 minutes). Every other cell is measured on the
+    network. The ratio measured on the network is 1.45, so 1.3 shortens these times: it is
+    not chosen to enlarge the deserts.
 
 walk_snap_max_m:
   values: [300]
@@ -217,8 +219,10 @@ rapid_bus_station_spacing_m:
   basis: >
     Ticket 19 step 3 ("a station about every 500 m"). The real stations are not published
     (docs/bus-data-check.md, section 4), so they are placed at equal intervals from end to end.
-    Not varied: closer stations would put more residents near the line and shrink the
-    transport deserts further, which works against our routes.
+    Not varied: with a 500 m catchment, stations every 500 m already cover a band at least
+    433 m wide on each side of the whole corridor, so closer stations would add almost nothing.
+    Wider spacing would cover fewer residents. The value is therefore close to the most the
+    corridor can give, which is the cautious choice against our routes.
 
 rapid_bus_in_2030:
   values: [true]

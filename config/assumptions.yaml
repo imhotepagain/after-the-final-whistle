@@ -82,9 +82,12 @@ layover_minutes:
   unit: minutes a bus waits at each end before turning back
   basis: Usual operating margin; our choice. It adds the same to every route.
 
-# ---- ticket 03 (#5): stadium facts. Each has ONE value in `values` (the cautious one, against
-# our hypothesis) and, where the ticket asks for a range, the other values in `alternatives`,
-# which the scripts do not read through assumption_sets(). Stadium capacity is in config/tangier.yaml.
+# ---- ticket 03 (#5): stadium facts. Each has ONE value in `values` and the other values in
+# `alternatives`, which the scripts do not read through assumption_sets(). The main value is the
+# sourced one where a source exists (postmatch_exit_minutes: 90, the longest window, which is NOT
+# the cautious one; the cautious 60 is in `alternatives`), else the cautious one, against our
+# hypothesis (matches_in_tangier: 9). Each basis says which way its value pushes.
+# Stadium capacity is in config/tangier.yaml.
 
 matches_in_tangier:
   values: [9]
@@ -107,25 +110,31 @@ matches_in_tangier:
     `alternatives` for the stability cases of ticket 13. A person must decide.
 
 stadium_dropoff_buses_per_hour:
-  values: [180]
+  values: [350]
   role: fixed
-  unit: buses per hour that can unload at the stadium before a match
+  unit: buses per hour at the stadium, at the heavier of the two peaks (before or after a match); a size we report, not a limit we test
   basis: >
     No source found: the Accès Stade portal of Tanja Mobilité (config/sources.yaml,
     tanja_mobilite_acces_stade) gives the shuttle times and car parks of 2025 but no number of
     buses, frequency at the stadium or bay count, no report on the 2025 shuttles gives one, and no
-    transport plan of the stadium for 2030 is published. Our value is the least that keeps our
-    own largest scenario possible, not a measured limit: the heaviest flow before a match is
-    75,600 seats x 1.0 share filled x 0.6 shuttle share / 3 h / 89 per bus = 169.9 buses per hour;
-    rounding up the buses of each of the 7 pick-up points can add up to 7 more, so 180. A lower
-    value would make even the direct shuttles impossible at the 0.6 share, and any higher value
-    loosens the limit, so 180 is the cautious choice. A person must decide.
-    scripts/00_boundaries.py recomputes the 169.9 from the other entries and stops if this
-    value falls below it. It limits the buses unloading before a match; the post-match exit
-    is postmatch_exit_minutes below.
+    transport plan of the stadium for 2030 is published. So we do not test it: no result may say
+    that a set of routes "passes" the drop-off capacity. The value is worked back from our own
+    largest scenario and cannot fail; it only shows the size of the task. 75,600 seats x 1.0
+    share filled x 0.6 shuttle share / 89 per bus over the 3-hour arrival window is 169.9 buses
+    per hour before a match; over the 90-minute exit window (postmatch_exit_minutes) it is 339.8
+    after it, one bus every 11 seconds; 350 is that figure with the rounding of the 7 pick-up
+    points (up to 7 buses). With the 60-minute exit window the same fans need 509.7 buses per
+    hour, above this value. The load is the same whatever routes are chosen (one shuttle per
+    pick-up point; it depends on the fans only), so it cannot tell a detour from a direct route.
+    scripts/00_boundaries.py recomputes both peaks from the other entries, prints them, and
+    stops if this value falls below the heavier one at the main exit window. For the report:
+    "No source gives how many buses the stadium can handle per hour. We do not test it. The
+    largest scenario needs 170 buses an hour before a match and 340 after it, one every
+    11 seconds, whatever routes are chosen."
 
 postmatch_exit_minutes:
   values: [90]
+  alternatives: [60]
   role: fixed
   unit: minutes, after the final whistle, over which the fans going home by shuttle leave the stadium
   basis: >
@@ -134,7 +143,11 @@ postmatch_exit_minutes:
     https://acces-stade.tanja-mobilite.ma/_next/static/chunks/0039b52c22d3bac8.js;
     config/sources.yaml, tanja_mobilite_acces_stade), so the fans leave by shuttle over
     90 minutes. This is the 2025 Africa Cup operation; no transport plan of the stadium for
-    2030 is published.
+    2030 is published. The quoted file is saved in data/raw/tanja_mobilite_portal/ (not
+    committed); its name changes at the portal's next deployment (config/sources.yaml).
+    90 minutes is the span of the 2025 timetable, the longest the window can be. Fans leave
+    mostly at the start, so the real peak is higher. A shorter window needs more buses and makes
+    every detour cost more buses; 60 minutes is given as the other case.
 
 # ---------------------------------------------------------------- routes
 

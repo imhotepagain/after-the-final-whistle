@@ -414,7 +414,9 @@ print(f"      {'on the network':14s} {total_bus_km:8.1f} km  100.0 % (the shares
 print(
     f"      {'off the network':14s} {off_network_km:8.1f} km  (farther than {BUS_KM_MATCH_M:g} m "
     f"from any drive edge; {100 * off_network_km / (total_bus_km + off_network_km):.1f} % of "
-    f"all {total_bus_km + off_network_km:.1f} mapped km)"
+    f"all {total_bus_km + off_network_km:.1f} mapped km). These are inter-urban lines beyond "
+    "the street network we downloaded (the study area + 1 km), not streets the model lacks "
+    "inside the study area; the shares per road type are of the km on the network."
 )
 dead = [t for t in ROAD_TYPES if share.get(t, 0.0) <= 0]
 if dead:
@@ -765,6 +767,16 @@ def with_variants(cand, tally):
 def uses_street_twice(legs):
     seq = edges_sequence(legs)
     return len(seq) != len(set(seq))
+
+
+def repeated_metres(legs):
+    """Metres of street driven again in the same direction along these legs."""
+    seen, metres = set(), 0.0
+    for i in edges_sequence(legs):
+        if i in seen:
+            metres += float(ELEN[i])
+        seen.add(i)
+    return metres
 
 
 def vias_ids(V, c):
@@ -1350,6 +1362,7 @@ def run(n_hex):
     FATE["on"] = n_hex == VIA_HEX["wider"] and not FATE["done"]
     cands, direct = generate(n_hex)
     out, seen = [], set()
+    out_drops, n_out_drops = {}, {}  # dropped because the way out drives a street piece twice
     # one candidate per line on the same streets: keep the one with the fewest via-points
     cands = sorted(cands, key=lambda c: (len(c.vias), c.vias))
     false_ev = set()
@@ -1363,6 +1376,8 @@ def run(n_hex):
         if c.out_legs is not None and uses_street_twice(c.out_legs):
             if c.type == "everyday":
                 fate(c.parent_sig, "the way out drives a street piece twice (step 10)")
+            out_drops.setdefault(path_key(c), (c.type, repeated_metres(c.out_legs)))
+            n_out_drops[c.type] = n_out_drops.get(c.type, 0) + 1
             continue  # step 10, for the way out as well
         sg = path_key(c)
         if sg in seen:
@@ -1385,6 +1400,17 @@ def run(n_hex):
     )
     for key, vids, pat, why in fl:
         print(f"      {key} via {list(vids)} {pat}: {why}")
+    # Bias audit of 9 Dec 05:46, finding 2: these were removed without a printed count. The
+    # 200 m of ruling 9 applies to the way in only; on the way out any repeat removes the line.
+    od = pd.DataFrame(list(out_drops.values()), columns=["type", "metres"])
+    say(
+        f"   step 10 on the way out: {sum(n_out_drops.values())} candidates {n_out_drops} are "
+        f"not kept because their way out drives a street piece twice in the same direction; "
+        f"{len(od)} distinct paths {od['type'].value_counts().to_dict() if len(od) else {}}; "
+        f"{int((od['metres'] <= END_SNAP_M).sum()) if len(od) else 0} of them repeat "
+        f"{END_SNAP_M:g} m or less, {int((od['metres'] <= 50).sum()) if len(od) else 0} repeat "
+        "50 m or less. The bound of ruling 9 is applied to the way in only."
+    )
     if FATE["on"]:
         FATE["on"], FATE["done"] = False, True
     return out, direct
@@ -1473,6 +1499,7 @@ LOOPS = []  # (type, line, metres, base set, far) of the candidates dropped for 
 REPEATS = []  # (type, line, metres, base set) kept with a repeat of end_snap_m or less (ruling 9)
 STUBS = []  # (type, metres trimmed) of the candidates whose junction stub was trimmed (ruling 5)
 KEPT_ONLY = {}  # type -> candidates repeating pieces only inside kept parts (exempt)
+KEPT_ALSO = {}  # type -> candidates marked in repeat_m that also repeat inside kept parts
 prefix = {"shuttle": "sh", "everyday": "ev", "extension": "ex", "reroute": "rr", "separate": "sp"}
 for sg in sig_list:
     c = union[sg]
@@ -1498,8 +1525,10 @@ for sg in sig_list:
         continue
     if loop_m > 0:
         REPEATS.append((c.type, None if ln is None else ln["line"], loop_m, pk in base_sigs))
-    if kept_only:
+    if kept_only and loop_m == 0:
         KEPT_ONLY[c.type] = KEPT_ONLY.get(c.type, 0) + 1
+    elif kept_only:
+        KEPT_ALSO[c.type] = KEPT_ALSO.get(c.type, 0) + 1
     if stub_in + stub_out > 0:
         STUBS.append((c.type, stub_in + stub_out))
     in_km = (sum(lg.km for lg in c.legs) + line_part_km(c)
@@ -1607,6 +1636,36 @@ _no_line = sorted(
     pid for pid, (_, _, _, rule) in PATH_IN.items()
     if pid not in _with_line and rule in (None, "uniform")
 )  # fmt: skip
+# Bias audit of 9 Dec 05:46, finding 1: ruling 8 removes only a detour whose streets equal the
+# direct route's exactly. The detours that add the least are listed here with what they add, so
+# that tickets 11 and 13 can name a near-copy of the direct route. No tolerance is applied: the
+# team leader rules on one.
+_small_cap = min(ASSUME["detour_limit_minutes"]["values"])
+_direct_km = {
+    _r["pickup"]: _r["length_km"]
+    for _r in rows
+    if _r["type"] == "shuttle" and _r["direct_rule"] == "uniform"
+}
+_near = [
+    _r
+    for _r in rows
+    if _r["type"] == "shuttle"
+    and _r["pattern"] != "direct"
+    and _r["extra_minutes_in"] <= _small_cap
+    and (_r["extra_minutes_out"] or 0.0) <= _small_cap
+]
+say(
+    f"detour rows within the smallest detour cap ({_small_cap:g} min) on both ways: {len(_near)} "
+    f"({sum(1 for _r in _near if not _r['wider_only'])} in the base set)"
+)
+for _r in _near:
+    print(
+        f"      {_r['route_id']} via {_r['via']} {_r['pattern']}: "
+        f"+{(_r['length_km'] - _direct_km[_r['pickup']]) * 1000:.0f} m and "
+        f"+{_r['extra_minutes_in']:.2f} min over the direct route on the way in; "
+        f"{'wider set only' if _r['wider_only'] else 'base set'}; everyday lines built on its "
+        f"path: {sum(1 for _e in rows if _e['shuttle_path_id'] == _r['path_id'])}"
+    )
 say(f"shuttle paths with no everyday line of their own: {len(_no_line)}")
 for pid in _no_line:
     print(f"      {pid} via {PATH_IN[pid][2]}: everyday candidates tried and not kept: "
@@ -1620,7 +1679,8 @@ if STUBS:
     )
 if KEPT_ONLY:
     say(f"candidates repeating pieces only inside the kept parts of today's lines (exempt): "
-        f"{sum(KEPT_ONLY.values())} {KEPT_ONLY}")  # fmt: skip
+        f"{sum(KEPT_ONLY.values())} {KEPT_ONLY}; {sum(KEPT_ALSO.values())} of those marked in "
+        f"repeat_m also do {KEPT_ALSO} (the two groups are not added twice)")  # fmt: skip
 say(
     f"ruling 9 of 05:05: a piece of street driven again in the same direction, with a use on the "
     f"new streets, is kept up to end_snap_m = {END_SNAP_M:g} m repeated (column repeat_m) and "

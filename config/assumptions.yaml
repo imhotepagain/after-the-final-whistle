@@ -652,6 +652,10 @@ end_snap_m:
   basis: >
     Ticket 10's merge test: a route's two ends lie within 200 m of its A and B. A terminal,
     roundabout or anchor farther than this from a street in bus_road_types is not an allowed end.
+    By rulings 5 and 9 of the team leader (9 Dec 2026, 00:35 and 05:05) the same 200 m bounds
+    the junction stub trimmed where new streets join a kept line, and the repeated length up to
+    which a candidate is kept and marked in repeat_m; above it the candidate is dropped as a
+    loop. That bound is applied to the way in; on the way out any repeat removes the line.
 
 stadium_end_snap_m:
   values: [300]

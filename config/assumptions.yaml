@@ -187,10 +187,12 @@ walk_detour_factor:
   unit: walking distance divided by straight-line distance
   basis: >
     Usual planning factor for a street network (docs/plan.md §5: "straight-line distance
-    x 1.3"). Used only for a cell that cannot reach the walking network (walk_snap_max_m
-    below); every other cell is measured on the network. Fixed, not varied: it concerns
-    well under 1% of residents. A larger factor would lengthen their time, so 1.3 is not
-    chosen to enlarge the deserts.
+    x 1.3"). Used in two places: for a cell further than walk_snap_max_m from any street
+    (706 residents), and for a cell that contains a stop, which takes the shorter of the
+    network walk and the straight line to that stop x 1.3 (it shortens 539 cells holding
+    68,303 residents; 52 of them were beyond 10 minutes). Every other cell is measured on the
+    network. The ratio measured on the network is 1.45, so 1.3 shortens these times: it is
+    not chosen to enlarge the deserts.
 
 walk_snap_max_m:
   values: [300]
@@ -217,8 +219,10 @@ rapid_bus_station_spacing_m:
   basis: >
     Ticket 19 step 3 ("a station about every 500 m"). The real stations are not published
     (docs/bus-data-check.md, section 4), so they are placed at equal intervals from end to end.
-    Not varied: closer stations would put more residents near the line and shrink the
-    transport deserts further, which works against our routes.
+    Not varied: with a 500 m catchment, stations every 500 m already cover a band at least
+    433 m wide on each side of the whole corridor, so closer stations would add almost nothing.
+    Wider spacing would cover fewer residents. The value is therefore close to the most the
+    corridor can give, which is the cautious choice against our routes.
 
 rapid_bus_in_2030:
   values: [true]
@@ -243,8 +247,10 @@ growth_pace:
     a zone, wherever they live, including Souani, which lost residents. We do not choose
     which areas grow. Residents of 2030 = residents of 2024 x (1 + pace x yearly rate) ^ 6.
 
-# ---- ticket 08 (#10): clustering and deserts (scripts/06_deserts.py). Written before the
-# first run of the clustering; none of these values was chosen after seeing a result.
+# ---- ticket 08 (#10): clustering and deserts (scripts/06_deserts.py). The three desert_*
+# values were fixed at 20:44 on 8 Dec 2026, before the first run on real data; the feature list
+# was reduced to five by ruling after the audit, before any real result. No value was changed
+# after seeing a result.
 # Reworked on 8 Dec 2026 after the audit (docs/audit.md, finding 3): a desert is now defined
 # by the written rule below, not by a k-means cluster. The three desert_* values were fixed
 # by the team leader before the rule was run; they are never changed after seeing a result.
@@ -269,8 +275,12 @@ desert_min_share_far:
   basis: >
     Our choice, fixed before looking at any result: a hexagon is far when at least half of
     its residents are far from a formal bus stop, so the majority of the people it stands for
-    are. The denominator holds every resident of the hexagon, including the few in cells that
-    cannot reach the walking network, who are never counted as far.
+    are. The denominator holds every resident of the hexagon. Cells that cannot reach the
+    walking network carry the fallback walking time of ticket 06 (706 residents) and are
+    counted like any other cell. The 50% line itself is not varied in the rule; the script
+    reports the groups under a 40% and a 60% line too, in cluster_diagnostics.csv: two
+    hexagons in Médina with about 45% of their residents beyond 10 minutes fall just under it.
+  alternatives: [0.4, 0.6]
 
 desert_min_far_residents:
   values: [1000]

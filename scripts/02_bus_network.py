@@ -1,6 +1,7 @@
 """Bus stops, bus lines and the walking network, from OpenStreetMap.
 
 Reads   data/processed/zones.parquet        from 00_boundaries.py
+        config/tangier.yaml anchors         only to check each is within 300 m of a street (ticket #5)
         data/processed/hcp_zones.parquet    from 01_hcp_tables.py (only for the summary)
 Writes  data/processed/bus_stops.parquet    one row per stop: name, lines that call there, zone
         data/processed/bus_lines.parquet    one row per line and direction, with its path
@@ -155,6 +156,31 @@ if walk.number_of_nodes() <= 30_000:
 zones_without_stops = set(zones.zone) - set(stops.zone.dropna())
 if zones_without_stops:
     problems.append(f"no stop found in: {sorted(zones_without_stops)}")
+
+# Merge test of ticket #5, here and not in 00_boundaries.py because it needs the walking network:
+# each of the 12 anchors is within 300 m of a street in it.
+ANCHOR_MAX_STREET_M = 300
+anchors = tangier["anchors"]
+anchor_list = [("stadium", anchors["stadium"])]
+for group in ("pickup_points", "fan_zones", "rapid_bus_ends"):
+    anchor_list += list(anchors[group].items())
+anchor_points = gpd.GeoSeries(
+    [Point(item["lon"], item["lat"]) for _, item in anchor_list], crs="EPSG:4326"
+).to_crs(METRIC)
+walk_streets = ox.graph_to_gdfs(walk, nodes=False).to_crs(METRIC)
+_, street_distance = walk_streets.sindex.nearest(
+    anchor_points.values, return_all=False, return_distance=True
+)
+for (anchor_name, _), metres in zip(anchor_list, street_distance, strict=True):
+    if metres > ANCHOR_MAX_STREET_M:
+        problems.append(
+            f"anchor {anchor_name} is {metres:.0f} m from the nearest street of the walking "
+            f"network, more than {ANCHOR_MAX_STREET_M} m"
+        )
+print(
+    f"Anchors: {len(anchor_list)}, the farthest {street_distance.max():.0f} m from a street "
+    f"({anchor_list[int(street_distance.argmax())][0]}); limit {ANCHOR_MAX_STREET_M} m"
+)
 if problems:
     raise SystemExit("Bus network checks failed:\n- " + "\n- ".join(problems))
 
@@ -169,8 +195,7 @@ west, south, east, north = area.bounds
 ax.set_xlim(west, east)
 ax.set_ylim(south, north)
 ax.set_title(
-    f"Bus network: {lines.line.nunique()} lines, {len(stops)} stops "
-    "(© OpenStreetMap contributors)"
+    f"Bus network: {lines.line.nunique()} lines, {len(stops)} stops (© OpenStreetMap contributors)"
 )
 ax.set_axis_off()
 plt.savefig(FIGURES / "bus_network.png", dpi=150, bbox_inches="tight")

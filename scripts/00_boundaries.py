@@ -201,20 +201,29 @@ for entry_name in (
 if problems:
     raise SystemExit("Anchor checks failed:\n- " + "\n- ".join(problems))
 
-# The drop-off limit must not contradict the project's own scenarios: the heaviest flow of buses
-# before a match is all seats filled, the largest shuttle share and the arrival window.
-heaviest_flow = (
+# The stadium load: buses per hour at each peak, all seats filled and the largest shuttle share.
+# It is the same whatever routes are chosen, and no source gives what the stadium can handle,
+# so it is printed as a size, not tested as a limit. The value in the settings must at least
+# cover the heavier peak at the main exit window (ticket 11 measures the heavier of the two).
+bus_loads = (
     capacity["value"]
     * max(assumptions["fans_share_of_capacity"]["values"])
     * max(assumptions["shuttle_share"]["values"])
-    / min(assumptions["arrival_window_hours"]["values"])
     / min(assumptions["bus_capacity"]["values"])
 )
+flow_before = bus_loads / min(assumptions["arrival_window_hours"]["values"])
+exit_entry = assumptions["postmatch_exit_minutes"]
+flow_after = {
+    m: bus_loads / (m / 60) for m in exit_entry["values"] + exit_entry.get("alternatives", [])
+}
+heaviest_flow = max(flow_before, *(flow_after[m] for m in exit_entry["values"]))
 dropoff = max(assumptions["stadium_dropoff_buses_per_hour"]["values"])
 if dropoff < heaviest_flow:
     raise SystemExit(
         f"Anchor checks failed: stadium_dropoff_buses_per_hour is {dropoff}, below the "
-        f"{heaviest_flow:.1f} buses per hour the largest scenario needs before a match"
+        f"{heaviest_flow:.1f} buses per hour the largest scenario needs at its heavier peak "
+        f"({flow_before:.1f} before a match, "
+        f"{max(flow_after[m] for m in exit_entry['values']):.1f} after it)"
     )
 
 print(
@@ -252,7 +261,10 @@ print(
     f"Stadium capacity {capacity['value']:,} seats ({capacity['source']}, {capacity['date']}). "
     f"Matches in Tangier {assumptions['matches_in_tangier']['values']} "
     f"(other cases {assumptions['matches_in_tangier'].get('alternatives', 'none')}). "
-    f"Drop-off {dropoff} buses per hour against {heaviest_flow:.1f} needed by the largest scenario. "
+    f"Stadium load in the largest scenario, the same for every choice of routes: "
+    f"{flow_before:.1f} buses per hour before a match and "
+    + ", ".join(f"{flow:.1f} after it with a {m}-minute exit" for m, flow in flow_after.items())
+    + f"; reported, not tested as a limit (no source found; the settings hold {dropoff}). "
     f"Post-match exit {assumptions['postmatch_exit_minutes']['values']} min "
     f"(other cases {assumptions['postmatch_exit_minutes'].get('alternatives', 'none')})"
 )

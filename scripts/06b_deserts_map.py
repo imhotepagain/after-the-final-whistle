@@ -153,6 +153,56 @@ print(
 )
 
 
+HEX_ID = re.compile(r"^[0-9a-f]{15}$")
+
+
+def kept_readings(path, wanted_ids):
+    """The words a person typed, by hex_id, when the file already lists the same 5 hexagons."""
+    if not path.exists():
+        return {}
+    found = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) == 5 and HEX_ID.match(cells[0].strip("`")):
+            found[cells[0].strip("`")] = cells[1:]
+    if set(found) != set(wanted_ids):
+        if found:
+            print(
+                "\nWARNING: docs/desert-check.md listed other hexagons; its readings do not "
+                "apply to these 5 and are replaced by empty rows."
+            )
+        return {}
+    return found
+
+
+doc_path = DOCS / "desert-check.md"
+readings = kept_readings(doc_path, check.hex_id)
+
+# How many of the 5 rows a person has filled in so far. The figure may say "checked on imagery"
+# only when all 5 are filled (bias audit of ticket 09, finding 1).
+rows_filled = sum(
+    1
+    for typed in readings.values()
+    if typed[0].strip().lower() in ("yes", "no") and typed[1].strip().lower() in ("yes", "no")
+)
+rows_passing = sum(
+    1
+    for typed in readings.values()
+    if typed[0].strip().lower() == "yes" and typed[1].strip().lower() == "no"
+)
+if rows_filled == N_CHECK:
+    IMAGERY_LEGEND = "Hexagons checked on imagery (1 to 5)"
+    IMAGERY_NOTE = (
+        f"Numbers 1 to 5: on imagery, {rows_passing} of {N_CHECK} built-up with no stop in view"
+    )
+elif rows_filled:
+    IMAGERY_LEGEND = "Picked for the imagery check (1 to 5)"
+    IMAGERY_NOTE = f"Numbers 1 to 5: imagery check, {rows_filled} of {N_CHECK} read so far"
+else:
+    IMAGERY_LEGEND = "Picked for the imagery check (1 to 5)"
+    IMAGERY_NOTE = "Numbers 1 to 5: imagery check not done yet"
+
+
 # ---------------------------------------------------------------- 3. colours that survive grey print
 def srgb_to_linear(rgb):
     rgb = np.asarray(rgb, dtype=float)
@@ -461,7 +511,7 @@ handles += [
         markerfacecolor="white",
         markeredgecolor="black",
         markersize=11,
-        label="Hexagons checked on imagery (1 to 5)",
+        label=IMAGERY_LEGEND,
     ),
 ]
 legend = panel.legend(
@@ -504,7 +554,7 @@ fig.text(
     0.012,
     0.912,
     "Hatched and outlined: transport-desert groups (written rule). Colours: neighbourhood types. "
-    "Numbers 1 to 5: hexagons checked on imagery",
+    + IMAGERY_NOTE,
     fontsize=12,
     va="center",
     ha="left",
@@ -585,30 +635,6 @@ HEADER_VERDICT = [
     "Verdict",
     "Read by, date, imagery source and its date",
 ]
-HEX_ID = re.compile(r"^[0-9a-f]{15}$")
-
-
-def kept_readings(path, wanted_ids):
-    """The words a person typed, by hex_id, when the file already lists the same 5 hexagons."""
-    if not path.exists():
-        return {}
-    found = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) == 5 and HEX_ID.match(cells[0].strip("`")):
-            found[cells[0].strip("`")] = cells[1:]
-    if set(found) != set(wanted_ids):
-        if found:
-            print(
-                "\nWARNING: docs/desert-check.md listed other hexagons; its readings do not "
-                "apply to these 5 and are replaced by empty rows."
-            )
-        return {}
-    return found
-
-
-doc_path = DOCS / "desert-check.md"
-readings = kept_readings(doc_path, check.hex_id)
 
 
 def corners(hex_id):

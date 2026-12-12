@@ -243,6 +243,138 @@ growth_pace:
     a zone, wherever they live, including Souani, which lost residents. We do not choose
     which areas grow. Residents of 2030 = residents of 2024 x (1 + pace x yearly rate) ^ 6.
 
+# ---- ticket 08 (#10): clustering and deserts (scripts/06_deserts.py). Written before the
+# first run of the clustering; none of these values was chosen after seeing a result.
+# Reworked on 8 Dec 2026 after the audit (docs/audit.md, finding 3): a desert is now defined
+# by the written rule below, not by a k-means cluster. The three desert_* values were fixed
+# by the team leader before the rule was run; they are never changed after seeing a result.
+
+desert_walk_minutes:
+  values: [10]
+  role: fixed
+  unit: minutes on foot to the nearest stop on a line (population_cells.walk_min, 2030 stops);
+    a resident is 'far from a formal bus stop' when strictly above this
+  basis: >
+    Our choice, fixed before looking at any result: the 10-minute threshold of the diagnosis
+    headline (docs/plan.md, layer 1). It measures formal bus access only (distance to a mapped
+    stop), not how often buses come. The script reports the desert groups for 5 and 15
+    minutes too, in data/processed/cluster_diagnostics.csv.
+  alternatives: [5, 15]
+
+desert_min_share_far:
+  values: [0.5]
+  role: fixed
+  unit: share of a hexagon's residents (2024) beyond desert_walk_minutes for the hexagon to
+    count as 'far'
+  basis: >
+    Our choice, fixed before looking at any result: a hexagon is far when at least half of
+    its residents are far from a formal bus stop, so the majority of the people it stands for
+    are. The denominator holds every resident of the hexagon, including the few in cells that
+    cannot reach the walking network, who are never counted as far.
+
+desert_min_far_residents:
+  values: [1000]
+  role: fixed
+  unit: residents (2024) beyond desert_walk_minutes that a group of far hexagons, joined by a
+    shared H3 edge, must hold to be kept as a desert group
+  basis: >
+    Our choice, fixed before looking at any result: enough people for an everyday bus detour
+    to be worth discussing, so that isolated farms or hamlets are not each called a desert.
+    The script reports the groups for 500 and 2000 too, in cluster_diagnostics.csv.
+  alternatives: [500, 2000]
+
+cluster_min_population:
+  values: [1]
+  role: fixed
+  unit: residents (2024); a hexagon is clustered by k-means when its population is at least
+    this
+  basis: >
+    Orchestrator ruling of 8 Dec 2026: hexagons holding under one resident have features
+    (density, walking time) that rest on a fraction of a person, so they are left out and
+    counted in the printout. Description only; it does not change the desert groups.
+
+cluster_features:
+  values:
+    - [density_per_km2, built_growth_2015_2020, walk_min, lines_within_500m, km_to_centre]
+  role: fixed
+  unit: columns of data/processed/hexagons.parquet that go into k-means
+  basis: >
+    Orchestrator ruling of 8 Dec 2026, after the audit (docs/audit.md, finding 3). k-means is
+    a description of neighbourhood types only; it no longer names the deserts. The three zone
+    rates (illiteracy_rate, unemployment_rate, pct_slum_housing) hold one value per zone and
+    made the clusters redraw the zones, so they are not inputs; cluster_profiles.csv shows
+    them per cluster afterwards. Population is not a feature.
+  alternatives:
+    - "[density_per_km2, built_growth_2015_2020, walk_min, lines_within_500m, illiteracy_rate,
+      unemployment_rate, pct_slum_housing, km_to_centre]: the eight features of the first
+      version; its agreement with the zones is computed for comparison only"
+
+cluster_scaling:
+  values: [zscore]
+  role: fixed
+  unit: how each feature is put on a common scale before k-means
+  basis: >
+    Ticket 08 step 1 says "standardise": each feature minus its mean, divided by its standard
+    deviation, over the hexagons clustered, with no weighting by residents. Skewed features
+    (density) keep their outliers; a log or rank scale was not tried tonight.
+  alternatives: [robust (median and interquartile range), log of density then zscore]
+
+cluster_counts_tried:
+  values:
+    - [3, 4, 5, 6]
+  role: fixed
+  unit: numbers of groups tried in k-means; the one with the highest silhouette score is kept
+  basis: >
+    Ticket 08 step 1. A tie in silhouette score goes to the smaller number of groups, a rule
+    written in the script before any run.
+
+kmeans_n_init:
+  values: [10]
+  role: fixed
+  unit: k-means restarts from different starting centres; the fit with the lowest
+    within-group spread is kept
+  basis: >
+    scikit-learn's long-standing default. Not tuned. More restarts would make each fit, and
+    so the stability score, more repeatable without saying anything more about the data.
+  alternatives: [50]
+
+cluster_random_seed:
+  values: [2030]
+  role: fixed
+  unit: seed of the random number generator for k-means and the resamples
+  basis: >
+    Fixed so every run on every system gives the same result (ticket 08 merge test).
+    Picked before the first run; the stability score over 200 resamples says how much the
+    clusters depend on chance.
+
+cluster_resamples:
+  values: [200]
+  role: fixed
+  unit: random resamples of the hexagons used to measure stability
+  basis: Ticket 08 step 2.
+
+cluster_resample_method:
+  values: [bootstrap]
+  role: fixed
+  unit: how a resample is drawn
+  basis: >
+    Bootstrap: as many hexagons as clustered, drawn with replacement; k-means is refitted at
+    the chosen number of groups and compared, by adjusted Rand index, with the full
+    clustering on the hexagons drawn. Stability = mean over the resamples. The plan says
+    "bootstrap stability" (docs/plan.md section 3). A bootstrap keeps about 63% of different
+    hexagons, so it gives a lower score than an 80% subsample: the cautious side for a test
+    that asks for at least 0.7.
+  alternatives: [subsample of 80% of the hexagons without replacement]
+
+via_hexagons_written_per_desert:
+  values: [5]
+  role: fixed
+  unit: most populated hexagons written to via_points.parquet per desert group (all of them
+    if the group has fewer)
+  basis: >
+    Ticket 08 step 5 and its update of 8 Dec 2026. Ticket 10 uses the first 3 for its base
+    set and all 5 for the wider set; that choice is ticket 10's entry, not this one.
+
 pct_without_car:
   values: [50, 65, 80]
   role: scale

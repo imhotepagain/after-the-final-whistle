@@ -71,7 +71,8 @@ LINE_19_NEAR_M = 500  # merge test: passes within 500 m of the stadium
 # (figure 101, page 73) draws line 19 along the road at the airport's south-east corner, about
 # 1 to 1.3 km from the terminal, and the waypoints follow it (measured: 1,034 m). The airport
 # distance is now a recorded measurement: printed, and the script stops only above 1,500 m,
-# the upper end of what the study's map shows.
+# the upper end of what our reading of the study's map gives. The limit was set after the
+# 1,034 m had been measured, so this test can no longer fail unless the waypoints change.
 LINE_19_AIRPORT_MAX_M = 1500
 CATCHMENT_M = 500  # merge test: residents within 500 m of a rapid-bus station, straight line
 
@@ -622,12 +623,12 @@ if line_19_to_stadium_m > LINE_19_NEAR_M:
 # Airport: a recorded measurement, not the ticket's 500 m (see LINE_19_AIRPORT_MAX_M above).
 print(
     f"Line 19 to the airport anchor (recorded measurement): {line_19_to_airport_m:.0f} m; "
-    f"the study's map shows about 1,000 to 1,300 m; stop above {LINE_19_AIRPORT_MAX_M} m"
+    f"our reading of the study's map gives about 1,000 to 1,300 m; stop above {LINE_19_AIRPORT_MAX_M} m"
 )
 if line_19_to_airport_m > LINE_19_AIRPORT_MAX_M:
     problems.append(
         f"line 19 passes {line_19_to_airport_m:.0f} m from the airport anchor, more than "
-        f"{LINE_19_AIRPORT_MAX_M} m (the upper end of what the study's map shows)"
+        f"{LINE_19_AIRPORT_MAX_M} m (the upper end of what our reading of the study's map gives)"
     )
 outside = added[~added.within(area)]
 if len(outside):

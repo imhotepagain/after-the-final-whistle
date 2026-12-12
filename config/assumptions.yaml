@@ -193,8 +193,10 @@ rapid_bus_station_spacing_m:
   basis: >
     Ticket 19 step 3 ("a station about every 500 m"). The real stations are not published
     (docs/bus-data-check.md, section 4), so they are placed at equal intervals from end to end.
-    Not varied: closer stations would put more residents near the line and shrink the
-    transport deserts further, which works against our routes.
+    Not varied: with a 500 m catchment, stations every 500 m already cover a band at least
+    433 m wide on each side of the whole corridor, so closer stations would add almost nothing.
+    Wider spacing would cover fewer residents. The value is therefore close to the most the
+    corridor can give, which is the cautious choice against our routes.
 
 rapid_bus_in_2030:
   values: [true]

@@ -169,6 +169,9 @@ line_19_map:
     serving the stadium, the airport and the Gzenaya industrial zone). 16 waypoints were read off
     the map by hand (LINE_19_WAYPOINTS in scripts/03b_bus_network_2030.py). The study gives 26
     stops about 800 m apart; the drawn line has stops about every 400 m, as ticket 19 asks.
+    The study lists line 19 among the airport lines, but the drawn line passes 1,034 m from the
+    airport terminal (our reading of figure 101), so we do not count it as reaching the
+    terminal on foot.
 
 ghs_pop:
   name: GHSL population grid, 100 m, epoch 2020 (GHS-POP R2023A)

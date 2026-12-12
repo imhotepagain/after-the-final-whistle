@@ -185,9 +185,13 @@ edge_pairs = np.array(
 
 
 # ------------------------------------------------------------------ 2. the desert rule (A)
-def desert_groups(minutes, column, min_far, excluded_zone=None):
-    """Apply the written rule. Returns (per hexagon: far residents and group id, groups)."""
-    far_cell = (cells[column] > minutes).to_numpy()  # null walk time: never far (cautious)
+def desert_groups(minutes, column, min_far, excluded_zone=None, min_share=None):
+    """Apply the written rule. Returns (per hexagon: far residents and group id, groups).
+    min_share is given only by the diagnostics; the rule itself uses desert_min_share_far."""
+    min_share = MIN_SHARE_FAR if min_share is None else min_share
+    far_cell = (
+        cells[column] > minutes
+    ).to_numpy()  # a null walk time would never be far; no inhabited cell has one
     per_hex = pd.DataFrame(
         {
             "residents": hexagons.hex_id.map(by_cells).to_numpy(),
@@ -201,7 +205,7 @@ def desert_groups(minutes, column, min_far, excluded_zone=None):
     )
     with np.errstate(invalid="ignore", divide="ignore"):
         share = per_hex.residents_far / per_hex.residents
-    per_hex["is_far"] = (per_hex.residents > 0) & (share >= MIN_SHARE_FAR)
+    per_hex["is_far"] = (per_hex.residents > 0) & (share >= min_share)
     if excluded_zone is not None:
         per_hex.loc[(hexagons.zone == excluded_zone).to_numpy(), "is_far"] = False
     far = per_hex.is_far.to_numpy()
@@ -295,6 +299,31 @@ for column, definition in STOP_DEFINITIONS.items():
                 f"{s['share_of_all_far_in_groups']:>17.1%}{'   <- main case' if is_main else ''}"
             )
 
+# The share line of a 'far' hexagon, the one setting the loop above does not vary (bias audit
+# of this ticket, finding 1): the main thresholds with the other share lines. Diagnostics only.
+print(
+    f"\nDesert groups under other share lines (main case otherwise: stops all, beyond "
+    f"{FAR_MINUTES} min, groups of at least {MIN_FAR_RESIDENTS:,} far residents)"
+)
+for share_line in with_alternatives("desert_min_share_far"):
+    _, _, s = desert_groups(FAR_MINUTES, "walk_min", MIN_FAR_RESIDENTS, min_share=share_line)
+    is_main = share_line == MIN_SHARE_FAR
+    text = (
+        f"{'MAIN CASE' if is_main else 'sensitivity'}; a hexagon is far when at least "
+        f"{share_line:.0%} of its residents are beyond {FAR_MINUTES} min"
+    )
+    key = f"case_share_{round(share_line * 100)}pct"
+    note(f"{key}_groups", s["groups"], text)
+    note(f"{key}_residents", round(s["residents"], 1), text)
+    note(f"{key}_residents_far", round(s["residents_far"], 1), text)
+    note(f"{key}_share_of_all_far_in_groups", round(s["share_of_all_far_in_groups"], 4), text)
+    print(
+        f"  share line {share_line:.0%}: {s['groups']} groups, {s['residents']:,.0f} residents, "
+        f"{s['residents_far']:,.0f} beyond {FAR_MINUTES} min "
+        f"({s['share_of_all_far_in_groups']:.1%} of all such residents)"
+        f"{'   <- main case' if is_main else ''}"
+    )
+
 _, _, without = desert_groups(FAR_MINUTES, "walk_min", MIN_FAR_RESIDENTS, EXCLUDED_ZONE_CHECK)
 text = f"main case with the hexagons of {EXCLUDED_ZONE_CHECK} never far"
 for k in ("groups", "residents", "residents_far", "share_of_all_far_in_groups"):
@@ -331,6 +360,13 @@ if abs(desert_residents - desert_hex_residents) > 1:
 all_far = pop[far].sum()
 share_desert_far = pop[in_desert & far].sum() / desert_residents if desert_residents else 0.0
 share_far_in_desert = pop[in_desert & far].sum() / all_far if all_far else 0.0
+print(
+    f"\nHeadline of the desert rule: {pop[in_desert & far].sum():,.0f} residents of the desert "
+    f"groups are more than {FAR_MINUTES} min from a stop of the 2030 network (mapped today or "
+    f"planned); all residents of those hexagons: {desert_residents:,.0f}. Later tickets score "
+    "with residents_far or with the cells' own walking times, never with via_points.residents, "
+    "and never add centre rows to hexagon rows."
+)
 print(f"\nResidents (2024) by desert group and walk beyond {FAR_MINUTES} min (walk_min)")
 print(table.round(0).to_string())
 print(
@@ -761,8 +797,9 @@ ax.set_title(
 ax.annotate(
     "Numbers: unstandardised cluster means. Right of the line: zone rates (one value per zone), "
     "shown per cluster, not used by k-means.\nDesert groups come from a written rule (at least "
-    f"{MIN_SHARE_FAR:.0%} of a hexagon's residents more than {FAR_MINUTES} min from a formal bus "
-    f"stop; groups of at least {MIN_FAR_RESIDENTS:,} such residents), not from the clusters.\n"
+    f"{MIN_SHARE_FAR:.0%} of a hexagon's residents more than {FAR_MINUTES} min from a bus stop "
+    f"of the 2030 network, mapped today or planned; groups of at least {MIN_FAR_RESIDENTS:,} such "
+    "residents), not from the clusters. Built-up growth 2015-2020 is a ratio (1.01 = +101%).\n"
     "Sources: HCP RGPH 2024, GHSL (CC BY 4.0), OpenStreetMap contributors (ODbL).",
     xy=(0, 0),
     xycoords="axes fraction",

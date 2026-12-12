@@ -49,33 +49,53 @@ the bottom of the map.
 - **Built-up housing:** `yes` when most of the hexagon is houses or apartment blocks; `no` when it is
   mostly fields, bare land, forest, industry or a large single site. Any other word is rejected by the
   script.
-- **Bus stop in view:** `yes` when a bus stop or shelter can be seen from the imagery or from street
-  view inside the hexagon; `no` otherwise. Do not look at the table below before filling this in.
+- **About what share of the hexagon is housing:** a rough percentage, by eye. It is recorded, not
+  tested: it shows how much of the hexagon the word `yes` stands for.
+- **Bus stop in view inside the hexagon:** `yes` when a bus stop or shelter can be seen from the
+  imagery or from street view inside the hexagon; `no` otherwise. Do not look at the table below
+  before filling this in.
+- **Bus stop visible on the same screen outside the hexagon:** `yes` or `no`. It is recorded, not
+  tested: stops lie just outside the edge of several of these hexagons.
 - **Verdict:** `real desert` (built-up housing and no bus stop in view), `not a desert`, or `unclear`
   with a few words why.
 - **Read by:** name, date, imagery source and the date of the image. A reading made by an AI agent
   must be labelled "read by an AI agent on <date>, to be redone by a teammate" and does not
   replace a teammate's.
 
-Merge test: at least 4 of the 5 are `yes` for built-up housing and `no` for bus stop in view.
+Merge test: at least 4 of the 5 are `yes` for built-up housing and `no` for bus stop in view
+inside the hexagon. A row counts only when its last cell names the person who read it; a row
+labelled as an AI agent's is not counted, and a verdict starting with `unclear` does not pass.
+If fewer than 4 pass, that is a stop-and-discuss, not a reason to change the wording above,
+which was written before any reading.
 
-| Hexagon | Built-up housing (yes/no) | Bus stop in view (yes/no) | Verdict | Read by, date, imagery source and its date |
-|---|---|---|---|---|
-| `88391accdbfffff` |  |  |  |  |
-| `88391a1869fffff` |  |  |  |  |
-| `88391a1b2dfffff` |  |  |  |  |
-| `88391a1aadfffff` |  |  |  |  |
-| `88391a1b5dfffff` |  |  |  |  |
+| Hexagon | Built-up housing (yes/no) | About what share of the hexagon is housing (%) | Bus stop in view inside the hexagon (yes/no) | Bus stop visible on the same screen outside the hexagon (yes/no) | Verdict | Read by, date, imagery source and its date |
+|---|---|---|---|---|---|---|
+| `88391accdbfffff` |  |  |  |  |  |  |
+| `88391a1869fffff` |  |  |  |  |  |  |
+| `88391a1b2dfffff` |  |  |  |  |  |  |
+| `88391a1aadfffff` |  |  |  |  |  |  |
+| `88391a1b5dfffff` |  |  |  |  |  |  |
 
 ## For comparison, after reading (from our tables, not from imagery)
 
-| # | Hexagon | OSM bus stops on a line inside it | Straight-line distance, centre to nearest stop (m) | Mean walk to a stop (min) | Lines with a stop within 500 m of the centre |
-|---|---|---|---|---|---|
-| 1 | `88391accdbfffff` | 0 | 683 | 12.7 | 0 |
-| 2 | `88391a1869fffff` | 0 | 681 | 13.0 | 0 |
-| 3 | `88391a1b2dfffff` | 0 | 632 | 16.5 | 0 |
-| 4 | `88391a1aadfffff` | 0 | 957 | 12.2 | 0 |
-| 5 | `88391a1b5dfffff` | 0 | 1,350 | 15.5 | 0 |
+| # | Hexagon | Grid cells with residents, of the cells in it | Cells on OpenStreetMap industrial land | Today's OpenStreetMap stops on a line inside it | Centre to the nearest of today's stops (m, straight line) | Centre to the nearest stop of the 2030 table (m) | Edge of the hexagon to the nearest stop of the 2030 table (m; 0 = inside) | Mean walk to a stop of the 2030 table (min) | Today's lines with a stop within 500 m of the centre |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | `88391accdbfffff` | 41 of 78 | 35 | 0 | 683 | 528 | 60 | 12.7 | 0 |
+| 2 | `88391a1869fffff` | 37 of 80 | 0 | 0 | 681 | 681 | 132 | 13.0 | 0 |
+| 3 | `88391a1b2dfffff` | 33 of 80 | 0 | 0 | 632 | 632 | 104 | 16.5 | 0 |
+| 4 | `88391a1aadfffff` | 20 of 79 | 0 | 0 | 957 | 957 | 482 | 12.2 | 0 |
+| 5 | `88391a1b5dfffff` | 20 of 78 | 0 | 0 | 1,350 | 1,350 | 824 | 15.5 | 0 |
+
+The desert rule and the mean walk use the 2030 stop table (today's mapped stops, line 19 as
+drawn, the planned rapid bus); the stop counts and the lines are today's OpenStreetMap stops.
+
+**Limits to name in the report.** A "built-up housing" reading confirms that people live in the
+hexagon, not how many: hexagon 1 carries 12,621 residents,
+2.1 times the GHSL 2020 count for the same cells, and
+35 of its 78 grid cells are on industrial land. A bus stop is
+rarely visible on satellite imagery, so "no bus stop in view" cannot catch a stop missing from
+OpenStreetMap; a stop of the 2030 table lies 60 to 132 m
+outside the edge of 3 of the 5 hexagons.
 
 A mismatch between a reading and this table is not an error to hide: OpenStreetMap may miss a stop
 (see `docs/bus-data-check.md`), or imagery may show a stop that is not on a line.

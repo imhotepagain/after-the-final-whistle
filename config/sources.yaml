@@ -26,6 +26,10 @@ osm:
     Pulled 2026-12-07 by scripts/03_population_grid.py: 74 landuse=industrial or commercial
     outlines around the study area, 35 of them inside the zones. Cells inside them get no
     residents. They are drawn by volunteers and may contain some housing.
+    Pulled by scripts/07_routes.py (ticket 10): roundabouts (junction=roundabout or circular) in the
+    study area + 1 km, saved in data/raw/osm_roundabouts.json. The drive network
+    (data/raw/drive_network.graphml, study area + 1 km, network_type=drive, unfiltered) is read as
+    ticket 19 saved it.
 
 # ---- ticket 03 (#5): anchors and stadium facts
 osm_anchors:

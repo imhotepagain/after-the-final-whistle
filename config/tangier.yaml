@@ -32,11 +32,15 @@ units:
 # Each point's value comes from the facts list read twice, by two readers; where the two readings
 # disagreed (Corniche, Place Faro, the airport) a third reading in OpenStreetMap settled it and a
 # person still has to check it. The first entry of `sources` is where the point was read, the
-# second the source that confirms it. Where that second source gives a coordinate of its own it
-# is listed in `anchor_second_check` below, with the largest gap in metres we accept; where it
-# does not, it only confirms the place by name.
+# second the source that should confirm it. Where that second source gives a coordinate of its
+# own it is listed in `anchor_second_check` below, with whether it is independent of the first;
+# where it does not, it only confirms the place by name.
+# One rule for which source is the anchor, the same for all seven pick-up points: the point is
+# read in OpenStreetMap, as the ticket asks; where OpenStreetMap has no object for it (the
+# Corniche boarding point, the route de Rabat car park) the operator's 2025 coordinate is used.
+# Elsewhere the operator's coordinate is only the second source.
 # scripts/00_boundaries.py checks that each point falls inside one of the 7 zones and that the
-# two sources agree; scripts/02_bus_network.py checks the distance to a street.
+# independent second coordinates agree; scripts/02_bus_network.py checks the distance to a street.
 anchors:
   stadium:
     name: Grand Stade de Tanger
@@ -83,6 +87,11 @@ anchors:
       lon: -5.81176
       lat: 35.78090
       origin_group: centre
+      # ran_2025 rests on one press article (Médias24, 27 Nov 2025; config/sources.yaml,
+      # medias24_guide_can_2025) that could not be re-read on 2026-12-08 (bot-check page). The
+      # operator's portal and Le Matin do not name Place Faro. A person must open the article:
+      # if it does not name Place Faro as a 2025 shuttle point, this becomes false and "6 of the
+      # 7" in the ticket and the report becomes "5 of the 7".
       ran_2025: true
       # One reader found no point. Settled by a third reading, to be checked by a person: the
       # square officially named Faro is Sour Al Maâgazine (boulevard Pasteur), OSM way/1465188495,
@@ -90,6 +99,7 @@ anchors:
       sources:
         - OpenStreetMap way/1465188495 (pedestrian area, "Sour Al Maâgazine"), with node/7264187086 ("La Terrasse des Paresseux")
         - "Google plus code 8C7PQ5JQ+97P (airial.travel, 'Terrasse des Paresseux / Faro Square'), decoded: 35.780938, -5.811812"
+        - "Médias24, 27 Nov 2025 (config/sources.yaml, medias24_guide_can_2025): the only source that names Place Faro as a 2025 shuttle point; not re-read, a person must check it"
     route_de_rabat_car_park:
       name: route de Rabat car park
       lon: -5.873007
@@ -104,6 +114,8 @@ anchors:
       lon: -5.81464
       lat: 35.79050
       origin_group: park_and_ride
+      # ran_2025 rests on Le Matin, 13 Nov 2025 (config/sources.yaml, shuttle_2025_reports). The
+      # operator's portal lists 'Parking Merkala' as a car park, not as a shuttle departure point.
       ran_2025: true
       sources:
         - OpenStreetMap way/955868820 (amenity=parking, "Parkings", La Corniche, Kasbah)
@@ -160,22 +172,47 @@ anchors:
       lat: 35.77166
       sources:
         - OpenStreetMap node/12256297113 (highway=bus_stop, "Tanja El Balia", RN16); the stop on the other side of the road, node/4999706714, is 13 m away
-        - "gps-latitude-longitude.com, address 'Tanja Balia rue 41' (35.763737, -5.764217): a district, so a wider gap is accepted"
+        - "gps-latitude-longitude.com, address 'Tanja Balia rue 41' (35.763737, -5.764217): a district address 960 m away, which does not confirm the stop; this point rests on OpenStreetMap only"
 
-# The second source's own coordinate, for the anchors where it gives one (10 of 12), and the
-# largest gap in metres between it and the point above that we accept. Tanja Balia's second
-# source gives an address in a district, not the stop, so it gets a wider gap.
+# The second source's own coordinate, for the anchors where it gives one (10 of 12), and what it
+# is worth. status independent: a second coordinate read in another source, which must lie
+# within anchor_agreement_m of the point (scripts/00_boundaries.py stops otherwise).
+# status same_source: the second coordinate comes from the same source as the point, so it
+# cannot disagree and does not confirm it. status not_confirmed: farther than anchor_agreement_m,
+# so the point rests on its first source only; listed, not widened.
+# Counts: 7 points confirmed by an independent second coordinate; 3 resting on one source
+# (Corniche, route de Rabat car park: the operator's portal only; Tanja Balia: OpenStreetMap
+# only); 2 confirmed by name only (Plage Municipale, the CHU), which have no entry here.
+# Limit: the Corniche and route de Rabat points are the operator's own 2025 coordinates and have
+# no second source. The eastern end of the planned rapid-bus line is the existing Tanja El Balia
+# bus stop; the real terminal is not published.
+# One tolerance for all, 300 m: the distance the ticket accepts between an anchor and a street
+# (merge test 2), and the tolerance the facts check used. A shift of that size moves every route
+# from the point alike.
+anchor_agreement_m: 300
 anchor_second_check:
-  stadium: {lon: -5.858105, lat: 35.741211, max_gap_m: 500}
-  tanger_ville_station: {lon: -5.7868415, lat: 35.7708971, max_gap_m: 500}
-  corniche: {lon: -5.804492, lat: 35.7801918, max_gap_m: 500}
-  place_ligue_arabe: {lon: -5.8019, lat: 35.7714, max_gap_m: 500}
-  place_faro: {lon: -5.811812, lat: 35.780938, max_gap_m: 500}
-  route_de_rabat_car_park: {lon: -5.875313, lat: 35.730835, max_gap_m: 500}
-  merkala: {lon: -5.814825, lat: 35.7906061, max_gap_m: 500}
-  ibn_battouta_airport: {lon: -5.910911, lat: 35.727358, max_gap_m: 500}
-  option_1: {lon: -5.8133178, lat: 35.7840683, max_gap_m: 500}
-  tanja_balia: {lon: -5.764217, lat: 35.763737, max_gap_m: 1500}
+  stadium: {lon: -5.858105, lat: 35.741211, status: independent}
+  tanger_ville_station: {lon: -5.7868415, lat: 35.7708971, status: independent}
+  # The operator's own point moved onto the nearest OpenStreetMap road: same source, snapped to
+  # the road. The two readers' points were 1,069 m apart.
+  corniche: {lon: -5.804492, lat: 35.7801918, status: same_source}
+  # The operator's car park named after the square (220 m). The operator's own shuttle stop
+  # 'leagueArabSquare', where fans boarded in 2025, is 533 m from the square, on the next street
+  # north (boarding_point below, printed, not tested): which of the two is the anchor is for a
+  # person to decide; they are 0.4 km apart in distance to the stadium, the same shift for every
+  # route from this point.
+  place_ligue_arabe:
+    {lon: -5.8019, lat: 35.7714, status: independent,
+     boarding_point: {lon: -5.8022082, lat: 35.7745501}}
+  place_faro: {lon: -5.811812, lat: 35.780938, status: independent}
+  # Two records of the same operator portal (car park and shuttle point); OpenStreetMap has no
+  # car park there.
+  route_de_rabat_car_park: {lon: -5.875313, lat: 35.730835, status: same_source}
+  merkala: {lon: -5.814825, lat: 35.7906061, status: independent}
+  ibn_battouta_airport: {lon: -5.910911, lat: 35.727358, status: independent}
+  option_1: {lon: -5.8133178, lat: 35.7840683, status: independent}
+  # An address aggregator's point for the district, 960 m away: not a confirmation.
+  tanja_balia: {lon: -5.764217, lat: 35.763737, status: not_confirmed}
 
 # Stadium capacity for the 2030 World Cup (ticket 03). `source` is a key of config/sources.yaml.
 stadium_capacity:

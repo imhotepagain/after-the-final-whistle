@@ -444,8 +444,12 @@ def headline(table: pd.DataFrame, label: str) -> None:
         t = table[table.stop_definition == definition]
         total = t[t.zone == "total"].iloc[0]
         zones_only = t[t.zone != "total"]
-        most = zones_only.loc[zones_only.residents_beyond_10_min.idxmax()]
-        highest = zones_only.loc[zones_only.pct_beyond_10_min.idxmax()]
+        # the first two zones of each ranking, with the gap: the bias audit of this ticket found
+        # that which zone comes first changes with the method, so no single zone is named
+        by_n = zones_only.sort_values("residents_beyond_10_min", ascending=False).head(2)
+        by_pct = zones_only.sort_values("pct_beyond_10_min", ascending=False).head(2)
+        n1, n2 = by_n.iloc[0], by_n.iloc[1]
+        p1, p2 = by_pct.iloc[0], by_pct.iloc[1]
         print(
             f"  stops '{definition}' ({int(total.stops)} stops): "
             f"{total.residents_beyond_10_min:,.0f} residents ({total.pct_beyond_10_min:.1f}%) "
@@ -454,9 +458,13 @@ def headline(table: pd.DataFrame, label: str) -> None:
             f"beyond 15 min {total.residents_beyond_15_min:,.0f} ({total.pct_beyond_15_min:.1f}%)"
         )
         print(
-            f"    most residents beyond 10 min: {most.zone} ({most.residents_beyond_10_min:,.0f}, "
-            f"{most.pct_beyond_10_min:.1f}% of its residents); highest share: {highest.zone} "
-            f"({highest.pct_beyond_10_min:.1f}%, {highest.residents_beyond_10_min:,.0f} residents)"
+            f"    residents beyond 10 min, the two largest zones: {n1.zone} "
+            f"{n1.residents_beyond_10_min:,.0f} and {n2.zone} {n2.residents_beyond_10_min:,.0f} "
+            f"(gap {n1.residents_beyond_10_min - n2.residents_beyond_10_min:,.0f}); "
+            f"share of the zone's residents, the two highest: {p1.zone} "
+            f"{p1.pct_beyond_10_min:.1f}% and {p2.zone} {p2.pct_beyond_10_min:.1f}% "
+            f"(gap {p1.pct_beyond_10_min - p2.pct_beyond_10_min:.1f} points). The order changes "
+            "with the method (see the sensitivity table below)."
         )
 
 
@@ -498,7 +506,8 @@ print(show.round(1).to_string())
 #     (a) the headline without Gueznaia: the other six zones, as shares of their own residents;
 #     (b) the same walk times under a second population pattern, population_even: each zone's
 #         HCP total spread evenly over its cells that have grid residents (ghs_population > 0)
-#         and are not on industrial land. An upper bound, not an estimate;
+#         and are not on industrial land. A high case, deliberately pessimistic, not a
+#         mathematical maximum;
 #     (c) residents beyond 10 min by straight line x a detour ratio measured on the network (the
 #         resident-weighted median of network / straight-line distance outside Gueznaia), next
 #         to the walking-network figure, per zone, with each zone's own measured ratio;
@@ -568,7 +577,7 @@ for definition, column in DEFINITIONS.items():
             t,
             population_even[beyond].sum(),
             population_even.sum(),
-            "upper bound: each zone's HCP total spread evenly over its inhabited, "
+            "high case, not a maximum: each zone's HCP total spread evenly over its inhabited, "
             "non-industrial cells; same walk times",
         )
         osm_row = osm_access[
@@ -676,10 +685,13 @@ for ax, (definition, column) in zip(axes[:2], DEFINITIONS.items(), strict=True):
         linewidths=0,
     )
     stop_pts = stops[stops[f"in_{definition}"]].to_crs(METRIC)
-    ax.scatter(stop_pts.geometry.x, stop_pts.geometry.y, s=2, color="black", alpha=0.6)
+    today = stop_pts[stop_pts.source == "osm"]
+    added = stop_pts[stop_pts.source != "osm"]
+    ax.scatter(today.geometry.x, today.geometry.y, s=2, color="black", alpha=0.6)
+    ax.scatter(added.geometry.x, added.geometry.y, s=5, color="#c51b7d", alpha=0.9)
     total = access[(access.zone == "total") & (access.stop_definition == definition)].iloc[0]
     ax.set_title(
-        f"Stops: {definition} ({int(total.stops)} stops)\n"
+        f"Stops: {definition} ({int(total.stops)} stops, {len(added)} of them not built today)\n"
         f"{total.residents_beyond_10_min:,.0f} residents ({total.pct_beyond_10_min:.1f}%) "
         "more than 10 min from a stop",
         fontsize=10,
@@ -690,7 +702,20 @@ handles = [
     plt.Line2D([], [], marker="s", ls="", color=c, label=lab)
     for c, lab in zip(colours, labels, strict=True)
 ]
-handles.append(plt.Line2D([], [], marker="o", ls="", color="black", markersize=3, label="bus stop"))
+handles.append(
+    plt.Line2D([], [], marker="o", ls="", color="black", markersize=3, label="stop mapped today")
+)
+handles.append(
+    plt.Line2D(
+        [],
+        [],
+        marker="o",
+        ls="",
+        color="#c51b7d",
+        markersize=4,
+        label="added for 2030 (line 19, rapid bus)",
+    )
+)
 axes[0].legend(handles=handles, loc="upper left", fontsize=8, title="Walk to the nearest stop")
 
 ax = axes[2]
@@ -709,7 +734,8 @@ ax.set_xlim(0, max(60, zone_rows.pct_beyond_10_min.max() * 1.35))
 ax.legend(loc="lower right", fontsize=8)
 ax.set_title("Formal bus access by zone", fontsize=10)
 fig.suptitle(
-    f"Walking time to the nearest bus stop, 100 m cells, {speed_kmh} km/h "
+    f"Walking time to the nearest bus stop, 100 m cells, {speed_kmh} km/h. 2030 stop table: "
+    "today's mapped stops + line 19 as drawn + planned rapid bus\n"
     "(© OpenStreetMap contributors; GHSL, HCP). Taxis are not in this data.",
     fontsize=11,
 )

@@ -77,7 +77,7 @@ DAYS_PER_MONTH = 30  # ticket 12, steps 8 and 9: monthly figures / 30
 YEARS_TO_2030 = 6  # ticket 12, step 5: 2024 -> 2030
 TINY = 1e-9  # minutes; below this a journey counts as unchanged
 SCORED_TYPES = ["everyday", "separate", "extension", "reroute"]
-BANNED_WORDS = r"\b(served|riders|wins|best|optimal)\b"
+BANNED_WORDS = r"\b(served|riders|wins|best|optimal|worst)\b"
 
 tangier = load_config("tangier")
 assumptions = load_config("assumptions")
@@ -230,7 +230,7 @@ corridor = read("rapid_bus_corridor.parquet", ["name", "length_km"])
 routes = read(
     "routes.parquet",
     ["route_id", "type", "existing_line", "existing_route_id", "length_km", "pattern", "path_id",
-     "shuttle_path_id"],
+     "shuttle_path_id", "pickup", "direct_rule", "geometry"],
 )  # fmt: skip
 route_stops = read("route_stops.parquet", ["route_id", "stop_seq", "km_from_a"])
 zones = read("zones.parquet", ["zone"])
@@ -1196,12 +1196,45 @@ print(
 if tally["negative_reroute"] != negative_written:
     stop("squares with a negative saving were lost between the computation and the table")
 direct = routes[(routes["type"] == "shuttle") & (routes["pattern"] == "direct")]
-everyday_paths = set(routes.loc[routes["type"] == "everyday", "shuttle_path_id"])
-unscored = [r.route_id for r in direct.itertuples() if r.path_id not in everyday_paths]
+everyday = routes[routes["type"] == "everyday"]
+scored_ids = set(daily["route_id"])
+# Ruling 11 (9 Dec 13:40, confirmed 13 Dec): a direct row is scored through the everyday line
+# linked to its own path (shuttle_path_id), or, printed by name, (a) through an everyday line on
+# exactly the same streets that ticket 10 stored once, or (b) through the line of another direct
+# row of the same pick-up point on exactly the same streets. "Same streets" is exact geometric
+# equality, no tolerance.
+own_line = everyday.groupby("shuttle_path_id")["route_id"].apply(list).to_dict()
+unscored, shared = [], []
+for r in direct.itertuples():
+    lines_of = [e for e in own_line.get(r.path_id, []) if e in scored_ids]
+    if lines_of:
+        continue
+    twin = direct[
+        (direct["pickup"] == r.pickup) & (direct["path_id"] != r.path_id)
+        & direct.geometry.geom_equals_exact(r.geometry, tolerance=0)
+    ]  # fmt: skip
+    via = [(t.route_id, e) for t in twin.itertuples() for e in own_line.get(t.path_id, [])
+           if e in scored_ids]  # fmt: skip
+    if via:
+        shared.append((r.route_id, r.path_id, r.direct_rule, "b", via[0]))
+        continue
+    same = everyday[everyday.geometry.geom_equals_exact(r.geometry, tolerance=0)]
+    same = [e for e in same["route_id"] if e in scored_ids]
+    if same:
+        shared.append((r.route_id, r.path_id, r.direct_rule, "a", (None, same[0])))
+        continue
+    unscored.append(r.route_id)
 print(
     f"- Everyday version of every direct shuttle: {len(direct)} direct shuttles, "
-    f"{len(direct) - len(unscored)} with an everyday line scored."
+    f"{len(direct) - len(unscored) - len(shared)} through the everyday line of their own path, "
+    f"{len(shared)} through a line they share (ruling 11), {len(unscored)} with none."
 )
+for rid, pid, rule, case, (twin_id, line_id) in shared:
+    print(
+        f"    {rid} ({pid}, {rule}): case ({case}), "
+        + (f"the same streets as {twin_id}" if case == "b" else "the same streets as the line")
+        + f"; scored through {line_id}"
+    )
 if unscored:
     stop(f"direct shuttles with no everyday line to score: {unscored}")
 print(

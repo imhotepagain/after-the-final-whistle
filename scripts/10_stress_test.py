@@ -33,10 +33,10 @@ The programme (route_amendments.md, section E, replaces the programme written in
 How the squares are handled. Square c's credit is the largest saving among the chosen lines
 (y puts all of it on one line). That is the same value as the textbook form with one
 variable y per square and line, but written as: sort the lines of a square by saving; the
-credit is a sum of steps, each step "at least one of the k best lines of this square runs". Steps
-that name the same set of lines (from any square) are added together, so one variable stands for
-thousands of squares. The result is identical, and the programme stays small enough for the
-solver on millions of rows of savings_by_cell. Negative savings (a reroute that lengthens a
+credit is a sum of steps, each step "at least one of the first k lines of this square runs".
+Each step is a variable bounded by the step before it plus the k-th line (a chain of prefixes,
+see build_steps), and squares that share a prefix share its variable. The result is identical,
+and the programme grows with the rows of savings_by_cell, not with their square. Negative savings (a reroute that lengthens a
 journey) are charged whole to the line that causes them: nobody can choose to ignore them.
 
 Levels: usual (every shuttle direct, no everyday line: 0), run_a, direct_plus_lines (every shuttle
@@ -62,6 +62,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 from scipy.optimize import Bounds, LinearConstraint, milp
 from scipy.sparse import coo_matrix, vstack
 
@@ -89,7 +90,7 @@ SHARED_KM_TOLERANCE_M = (
 )
 TRADEOFF_STEPS = 6  # the curve of the chart has this many levels above 0 (drawing, not a result)
 TOL = 1e-6  # relative tolerance of the checks that recompute a value from the inputs
-FORBIDDEN_WORDS = ("served", "riders", "wins", "best", "optimal")
+FORBIDDEN_WORDS = ("served", "riders", "wins", "best", "optimal", "worst")  # ruling 20 adds "worst"
 NO_DETOUR_SENTENCE = "no detour is worth its cost under these limits"
 STOP_DEFINITIONS = ("all", "urban")  # 'all' is the main one; the other one is a stability case
 UPTAKE_LEVELS = ("low", "middle", "high")  # the main one is the first
@@ -227,18 +228,31 @@ need_columns(
     "daily_scores.parquet",
 )  # fmt: skip
 
-savings = pd.read_parquet(need(PROCESSED / "savings_by_cell.parquet"))
+savings_path = need(PROCESSED / "savings_by_cell.parquet")
 SAVINGS_KEYS = [
     "stop_definition",
     "bus_speed_everyday_kmh",
     "existing_headway_factor",
     "destinations",
 ]
-need_columns(
-    savings,
-    ["route_id", "cell_id", *SAVINGS_KEYS, "minutes_saved_per_trip", "residents_2024", "zone"],
-    "savings_by_cell.parquet",
-)
+# savings_by_cell.parquet has about 156 million rows on the real data: read as one table with
+# its five text columns it needs more memory than the machine has. It is read one column at a
+# time and kept as numeric codes; the values the programme uses are the same, in the same order.
+_missing_savings = [
+    c
+    for c in ["route_id", "cell_id", *SAVINGS_KEYS, "minutes_saved_per_trip", "residents_2024",
+              "zone"]
+    if c not in pq.read_schema(savings_path).names
+]  # fmt: skip
+if _missing_savings:
+    stop(f"savings_by_cell.parquet lacks the columns {_missing_savings}")
+
+
+def savings_column(name):
+    return pd.read_parquet(savings_path, columns=[name])[name]
+
+
+N_SAVINGS = pq.ParquetFile(savings_path).metadata.num_rows
 
 uptake_file = pd.read_csv(need(PROCESSED / "uptake_measured.csv"), encoding="utf-8")
 hcp = pd.read_parquet(need(PROCESSED / "hcp_zones.parquet"))
@@ -248,7 +262,7 @@ rapid = gpd.read_parquet(rapid_file) if rapid_file.exists() else None
 trackbest_file = need(RAW / "trackbest_lines.csv")
 print(
     f"  routes {len(routes)}, matchday rows {len(matchday)}, daily rows {len(daily)}, "
-    f"savings rows {len(savings)}"
+    f"savings rows {N_SAVINGS}"
 )
 
 # ---------------------------------------------------------------- the settings read here
@@ -281,11 +295,6 @@ for level in UPTAKE_LEVELS:
     if not 0 <= UPTAKE[level] <= 1:
         stop(f"uptake '{level}' = {UPTAKE[level]} is outside 0 to 1")
 print(f"  uptake (walking threshold {WALK_THRESHOLD:g} min): {UPTAKE}")
-
-# the stop definitions that have savings
-for sd in STOP_DEFINITIONS:
-    if sd not in set(savings["stop_definition"]):
-        stop(f"savings_by_cell.parquet has no rows for stop_definition '{sd}'")
 
 # ---------------------------------------------------------------- pick-up points
 pickups = tangier["anchors"]["pickup_points"]
@@ -410,28 +419,65 @@ print(
 )
 
 # ---------------------------------------------------------------- savings: codes and growth
-cell_codes, cell_index = pd.factorize(savings["cell_id"])
-savings["cell_code"] = cell_codes.astype(np.int64)
-savings["route_code"] = savings["route_id"].map(route_pos)
-if savings["route_code"].isna().any():
+print("Savings by square: read column by column", flush=True)
+cell_codes, cell_index = pd.factorize(savings_column("cell_id"))  # same codes as on one table
+cell_codes = cell_codes.astype(np.int32)
+_codes, _uniques = pd.factorize(savings_column("route_id"))
+_route_of_unique = pd.Index(_uniques).map(route_pos)
+if pd.isna(_route_of_unique).any():
     stop("savings_by_cell.parquet has route_ids that routes.parquet does not")
-savings["route_code"] = savings["route_code"].astype(np.int64)
+route_codes = np.asarray(_route_of_unique, dtype=np.int32)[_codes]
+del _codes, _uniques, _route_of_unique
 rate = dict(zip(hcp["zone"], hcp["annual_growth_pct"] / 100.0, strict=True))
-unknown_zones = sorted(set(savings["zone"]) - set(rate))
+zone_codes, zone_names = pd.factorize(savings_column("zone"))
+zone_codes = zone_codes.astype(np.int8)
+unknown_zones = sorted(set(zone_names) - set(rate))
 if unknown_zones:
     stop(f"zones of savings_by_cell.parquet missing from hcp_zones.parquet: {unknown_zones}")
-savings["zone_rate"] = savings["zone"].map(rate).astype(float)
-savings["is_gueznaia"] = savings["zone"].str.lower().str.contains("gueznaia")
+zone_rate_of = np.array([rate[z] for z in zone_names], dtype=float)
+zone_gueznaia_of = np.array(["gueznaia" in str(z).lower() for z in zone_names], dtype=bool)
 # zones above the median of the 7 zones on slum housing, illiteracy or unemployment (criterion 7)
 poor_zone = {}
 for col in ("pct_slum_housing", "illiteracy_rate", "unemployment_rate"):
     above = hcp[col] > hcp[col].median()
     for zone, flag in zip(hcp["zone"], above, strict=True):
         poor_zone[zone] = poor_zone.get(zone, False) or bool(flag)
-savings["poorer_zone"] = savings["zone"].map(poor_zone).fillna(False).astype(bool)
-savings_groups = {
-    tuple(fkey(v) for v in key): frame for key, frame in savings.groupby(SAVINGS_KEYS, sort=False)
-}
+zone_poor_of = np.array([poor_zone.get(z, False) for z in zone_names], dtype=bool)
+# the groups of the four data keys, rows kept in their order in the file within each group
+group_code = np.zeros(N_SAVINGS, np.int64)
+key_values = []
+for name in SAVINGS_KEYS:
+    codes, uniques = pd.factorize(savings_column(name))
+    group_code = group_code * len(uniques) + codes
+    key_values.append(list(uniques))
+    if name == "stop_definition":
+        for sd in STOP_DEFINITIONS:
+            if sd not in set(uniques):
+                stop(f"savings_by_cell.parquet has no rows for stop_definition '{sd}'")
+_order = np.argsort(group_code, kind="stable")
+group_code = group_code[_order]
+cell_codes, route_codes, zone_codes = cell_codes[_order], route_codes[_order], zone_codes[_order]
+minutes_per_trip = savings_column("minutes_saved_per_trip").to_numpy(float)[_order]
+residents_2024 = savings_column("residents_2024").to_numpy(float)[_order]
+del _order
+_bounds = np.flatnonzero(np.diff(group_code)) + 1
+_starts = np.concatenate([[0], _bounds])
+_ends = np.concatenate([_bounds, [N_SAVINGS]])
+savings_groups = {}
+for a, b in zip(_starts, _ends, strict=True):
+    code, key = int(group_code[a]), []
+    for values in reversed(key_values):
+        key.append(values[code % len(values)])
+        code //= len(values)
+    savings_groups[tuple(fkey(v) for v in reversed(key))] = {
+        "cell_code": cell_codes[a:b],
+        "route_code": route_codes[a:b],
+        "minutes_saved_per_trip": minutes_per_trip[a:b],
+        "residents_2024": residents_2024[a:b],
+        "zone_code": zone_codes[a:b],
+    }
+del group_code
+print(f"  {N_SAVINGS} rows in {len(savings_groups)} groups of the data keys", flush=True)
 
 daily_groups = {
     tuple(fkey(v) for v in key): frame.set_index("route_id")
@@ -537,18 +583,24 @@ print(
 )
 print("  the second population pattern does not exist (no ticket provides it): not run")
 
+
 # ================================================================ the programme
-_hash_rng = np.random.default_rng(13)  # only to tell sets of lines apart (128-bit hashes)
-
-
 def build_steps(cell, line, s, n_lines):
-    """Steps of the credit of each square, as sets of lines (see the module docstring).
+    """Steps of the credit of each square, as a chain of prefixes (see the module docstring).
 
-    cell, line, s: the positive savings, one entry per square and line.
-    Returns fold[l] (the part of line l's credit that no other line can share), and the sets
-    of two or more lines: weight, and the members of each (set_of_member, member_line).
+    cell, line, s: the positive savings, one entry per square and line. In each square the
+    lines are sorted by saving (largest first, ties by line); the k-th step, s_k - s_(k+1), is
+    credited when at least one of the first k lines runs. The first step is folded into the
+    line itself (fold[l]). Step k >= 2 is a variable u of the prefix (l_1 .. l_k), with
+        u <= z[l_1] + z[l_2]                     for k = 2
+        u <= u(prefix l_1 .. l_(k-1)) + z[l_k]   for k >= 3
+    and 0 <= u <= 1, so u is at most min(1, z[l_1] + .. + z[l_k]): the same bound as a
+    constraint over the whole set of k lines, with one row of 3 entries per prefix instead of
+    k entries. Squares that share a prefix share its variable (their steps are added).
+    Returns fold, and per prefix: weight, its own line, its parent prefix (-1 for k = 2) and
+    the first line l_1 (used only for k = 2).
     """
-    empty = (np.zeros(0), np.zeros(0, np.int64), np.zeros(0, np.int64))
+    empty = (np.zeros(0), *(np.zeros(0, np.int64) for _ in range(3)))
     if len(s) == 0:
         return np.zeros(n_lines), *empty
     order = np.lexsort((line, -s, cell))
@@ -567,35 +619,36 @@ def build_steps(cell, line, s, n_lines):
     step = s - s_next  # the credit added by the k-th line of the square
     top = position == 0
     fold = np.bincount(line[top], weights=step[top], minlength=n_lines)
-    h1 = _hash_rng.integers(1, 2**62, size=n_lines, dtype=np.int64).astype(np.uint64)
-    h2 = _hash_rng.integers(1, 2**62, size=n_lines, dtype=np.int64).astype(np.uint64)
-    c1, c2 = np.cumsum(h1[line], dtype=np.uint64), np.cumsum(h2[line], dtype=np.uint64)
-    before = np.maximum(group_start - 1, 0)
-    base1 = np.where(group_start > 0, c1[before], np.uint64(0))
-    base2 = np.where(group_start > 0, c2[before], np.uint64(0))
-    keep = (position >= 1) & (step > 0)
-    if not keep.any():
+    if position.max() < 1:
         return fold, *empty
-    table = pd.DataFrame(
-        {
-            "p1": (c1 - base1)[keep],
-            "p2": (c2 - base2)[keep],
-            "size": position[keep] + 1,
-            "step": step[keep],
-            "at": np.flatnonzero(keep),
-        }
+    node_of_row = np.full(n, -1, np.int64)
+    by_position = np.argsort(position, kind="stable")
+    bounds = np.searchsorted(position[by_position], np.arange(1, position.max() + 2))
+    node_line, node_parent, node_root = [], [], []
+    n_nodes = 0
+    for depth in range(1, position.max() + 1):
+        rows = by_position[bounds[depth - 1] : bounds[depth]]
+        before = line[rows - 1] if depth == 1 else node_of_row[rows - 1]
+        key = before.astype(np.int64) * n_lines + line[rows]
+        unique_keys, inverse = np.unique(key, return_inverse=True)
+        node_of_row[rows] = n_nodes + inverse
+        node_line.append(unique_keys % n_lines)
+        if depth == 1:
+            node_root.append(unique_keys // n_lines)
+            node_parent.append(np.full(len(unique_keys), -1, np.int64))
+        else:
+            node_root.append(np.full(len(unique_keys), -1, np.int64))
+            node_parent.append(unique_keys // n_lines)
+        n_nodes += len(unique_keys)
+    inner = position >= 1
+    weight = np.bincount(node_of_row[inner], weights=step[inner], minlength=n_nodes)
+    return (
+        fold,
+        weight,
+        np.concatenate(node_line),
+        np.concatenate(node_parent),
+        np.concatenate(node_root),
     )
-    sets = table.groupby(["p1", "p2"], sort=False).agg(
-        step=("step", "sum"), size=("size", "first"), at=("at", "first")
-    )
-    weight = sets["step"].to_numpy()
-    sizes = sets["size"].to_numpy()
-    at = sets["at"].to_numpy()
-    offsets = np.concatenate([[0], np.cumsum(sizes)])
-    set_of_member = np.repeat(np.arange(len(sets)), sizes)
-    inside = np.arange(offsets[-1]) - offsets[set_of_member]
-    member_pos = (at - sizes + 1)[set_of_member] + inside
-    return fold, weight, set_of_member, line[member_pos]
 
 
 class Structure:
@@ -603,7 +656,7 @@ class Structure:
 
     def __init__(self, cells, lines, s, n_lines, harm):
         self.cells, self.lines, self.s, self.harm = cells, lines, s, harm
-        self.fold, self.weight, self.set_of_member, self.member_line = build_steps(
+        self.fold, self.weight, self.node_line, self.node_parent, self.node_root = build_steps(
             cells, lines, s, n_lines
         )
         self.n_sets = len(self.weight)
@@ -651,9 +704,15 @@ def solve_programme(
     n_p = int(p.max()) + 1
     add(p, np.arange(n_x), np.ones(n_x), n_p, 1.0, 1.0)  # one shuttle per pick-up point
     if n_u:  # the credit of a set of lines needs one of them to run
-        rows = np.concatenate([np.arange(n_u), struct.set_of_member])
-        cols = np.concatenate([n_x + n_z + np.arange(n_u), n_x + struct.member_line])
-        vals = np.concatenate([np.ones(n_u), -np.ones(len(struct.set_of_member))])
+        u0, nodes = n_x + n_z, np.arange(n_u)
+        has_parent = struct.node_parent >= 0
+        rows = np.concatenate([nodes, nodes, nodes])
+        cols = np.concatenate([
+            u0 + nodes,
+            n_x + struct.node_line,
+            np.where(has_parent, u0 + struct.node_parent, n_x + struct.node_root),
+        ])  # fmt: skip
+        vals = np.concatenate([np.ones(n_u), -np.ones(n_u), -np.ones(n_u)])
         add(rows, cols, vals, n_u, -np.inf, 0.0)
     if link and n_z:  # Run A: a line runs only with a shuttle row of its own path
         join = pd.DataFrame(
@@ -730,17 +789,12 @@ def saving_arrays(case, growth_pace):
     if key not in savings_groups:
         stop(f"savings_by_cell.parquet has no rows for {dict(zip(SAVINGS_KEYS, key))}")
     g = savings_groups[key]
-    capped = np.minimum(
-        g["minutes_saved_per_trip"].to_numpy(float), float(case["saving_cap_minutes"])
-    )
-    residents = (
-        g["residents_2024"].to_numpy(float)
-        * (1 + float(growth_pace) * g["zone_rate"].to_numpy(float)) ** 6
-    )
+    capped = np.minimum(g["minutes_saved_per_trip"], float(case["saving_cap_minutes"]))
+    residents = g["residents_2024"] * (1 + float(growth_pace) * zone_rate_of[g["zone_code"]]) ** 6
     s = capped * residents * TRIPS
     if case["gueznaia_zero"]:
-        s = np.where(g["is_gueznaia"].to_numpy(), 0.0, s)
-    return g["cell_code"].to_numpy(), g["route_code"].to_numpy(), s
+        s = np.where(zone_gueznaia_of[g["zone_code"]], 0.0, s)
+    return g["cell_code"].astype(np.int64), g["route_code"].astype(np.int64), s
 
 
 # ================================================================ one case
@@ -1005,7 +1059,7 @@ def poor_share_by_route(case):
     if (key, case["gueznaia_zero"]) in _poor_cache:
         return _poor_cache[(key, case["gueznaia_zero"])]
     _cell, route, s = saving_arrays(case, case["growth_pace"])
-    poor = savings_groups[key]["poorer_zone"].to_numpy()
+    poor = zone_poor_of[savings_groups[key]["zone_code"]]
     pos = s > 0
     total = np.bincount(route[pos], weights=s[pos], minlength=len(routes))
     inside = np.bincount(route[pos & poor], weights=s[pos & poor], minlength=len(routes))
@@ -1927,7 +1981,8 @@ texts = headlines + [" ".join(map(str, chosen_sets.columns)), " ".join(map(str, 
                      " ".join(map(str, robustness.columns)), " ".join(map(str, run_a_vs_run_b.columns)),
                      " ".join(chosen_sets["case_id"].unique()), " ".join(chosen_sets["run"].unique())]  # fmt: skip
 found = [w for w in FORBIDDEN_WORDS if any(re.search(rf"\b{w}\b", t, re.IGNORECASE) for t in texts)]
-check("no output says 'served' (of residents), 'riders', 'wins', 'best' or 'optimal'", not found,
+check("no output says 'served' (of residents), 'riders', 'wins', 'best', 'optimal' or 'worst'",
+      not found,
       f"headline sentences, column names and case names scanned; found {found}")  # fmt: skip
 
 print(f"\nStability: N = {N_CASES} cases (headline case, each other value of each multi-valued entry "

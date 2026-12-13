@@ -23,6 +23,16 @@ zones:
   Laaouama: Laaouama
   Al Bahraoyine: Al Bahraoyine # in Fahs-Anjra province; HCP spelling to confirm
 
+# The point that km_to_centre in data/processed/hexagons.parquet is measured to (ticket 07).
+# It is the point OpenStreetMap itself gives for the city, not a point chosen by us: the node
+# tagged place=city, which is also the admin_centre of the Tanger commune relation (OSM
+# relation 2758781). Read from the OSM API on 2026-12-08, node version 50.
+city_centre:
+  name: Tanger
+  lon: -5.8044679
+  lat: 35.7694908
+  basis: OpenStreetMap node 1863747052 (place=city, admin_centre of relation 2758781)
+
 units:
   cell_m: 100 # population and walking access
   h3_resolution: 8 # "neighbourhood" for clustering (~0.7 km²)

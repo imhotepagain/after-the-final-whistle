@@ -68,6 +68,7 @@ So our bus data is the Alsa-era network. We do not know how far today's network 
 
 - For the reopening of the stadium and the Africa Cup, Tanja Mobilité ran free return shuttles to the stadium from 15:00 on match days, for ticket holders.
 - Pick-up points: the route de Rabat car park, the Corniche, Merkala, Place de la Ligue arabe (Riad Tétouan) and the high-speed rail station. A second source adds Place Faro.
+- **To be checked by a person (8 Dec 2026):** Place Faro rests on the Médias24 article alone. Re-reading it on 8 Dec 2026 returned a bot-check page twice, so the sentence that names Place Faro is not quoted in `config/sources.yaml` (`medias24_guide_can_2025`). The operator's own portal shows four departure points (station, Corniche, Place de la Ligue arabe, route de Rabat car park) and Le Matin adds Merkala. If the article does not name Place Faro, `place_faro.ran_2025` in `config/tangier.yaml` becomes false and "6 of the 7" pick-up points of 2025 becomes "5 of the 7".
   Sources: [Le Matin, 13 Nov 2025](https://lematin.ma/sports/tanja-mobilite-lance-acces-stade-pour-guider-les-supporters-a-tanger/313446); [Médias24, 27 Nov 2025](https://medias24.com/2025/11/27/tanger-can-2025-guide-pratique-1580761/).
 - **Not found:** an official shuttle plan for 2030, or passenger counts for the 2025 shuttles.
 

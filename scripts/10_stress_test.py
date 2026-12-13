@@ -656,10 +656,13 @@ class Structure:
 
     def __init__(self, cells, lines, s, n_lines, harm):
         self.cells, self.lines, self.s, self.harm = cells, lines, s, harm
-        self.fold, self.weight, self.node_line, self.node_parent, self.node_root = build_steps(
-            cells, lines, s, n_lines
-        )
-        self.n_sets = len(self.weight)
+        self.n_lines = n_lines
+        self.positive_total = np.bincount(lines, weights=s, minlength=n_lines)
+
+    def steps(self, keep):
+        """The chain of prefixes (build_steps) over the lines that may run (keep[l] True)."""
+        use = keep[self.lines]
+        return build_steps(self.cells[use], self.lines[use], self.s[use], self.n_lines)
 
     def credit(self, chosen):
         """Exact credit of a set of lines: each square takes the largest saving among them."""
@@ -682,15 +685,23 @@ def solve_programme(
     shuttles: f, b, ub, pickup_idx, path_id;  lines: g, o, ub, shuttle_path_id, terminals,
     change_group;  uh: U times H.  Returns the chosen shuttle rows and lines (boolean arrays).
     """
-    n_x, n_z, n_u = len(shuttles), len(lines), struct.n_sets
+    # A line whose savings, counted whole in every square it touches, do not cover its own
+    # passengers' minutes lost and longer journeys lowers the objective whatever else runs, and
+    # leaving it out frees every limit: it is fixed to 0 and left out of the chain of prefixes.
+    # Exact (the optimum is unchanged); it only makes the programme smaller.
+    g = lines["g"].to_numpy(float)
+    can_help = uh * struct.positive_total - horizon * g - uh * struct.harm > 0
+    line_ub = lines["ub"].to_numpy(float) * can_help
+    fold, weight, node_line, node_parent, node_root = struct.steps(line_ub > 0)
+    n_x, n_z, n_u = len(shuttles), len(lines), len(weight)
     n = n_x + n_z + n_u
     c = np.zeros(n)
     c[:n_x] = shuttles["f"].to_numpy()
-    c[n_x : n_x + n_z] = horizon * lines["g"].to_numpy() + uh * struct.harm - uh * struct.fold
-    c[n_x + n_z :] = -uh * struct.weight
+    c[n_x : n_x + n_z] = horizon * g + uh * struct.harm - uh * fold
+    c[n_x + n_z :] = -uh * weight
     ub = np.ones(n)
     ub[:n_x] = shuttles["ub"].to_numpy()
-    ub[n_x : n_x + n_z] = lines["ub"].to_numpy()
+    ub[n_x : n_x + n_z] = line_ub
     integrality = np.zeros(n)
     integrality[: n_x + n_z] = 1
     blocks, lower, upper = [], [], []
@@ -705,12 +716,12 @@ def solve_programme(
     add(p, np.arange(n_x), np.ones(n_x), n_p, 1.0, 1.0)  # one shuttle per pick-up point
     if n_u:  # the credit of a set of lines needs one of them to run
         u0, nodes = n_x + n_z, np.arange(n_u)
-        has_parent = struct.node_parent >= 0
+        has_parent = node_parent >= 0
         rows = np.concatenate([nodes, nodes, nodes])
         cols = np.concatenate([
             u0 + nodes,
-            n_x + struct.node_line,
-            np.where(has_parent, u0 + struct.node_parent, n_x + struct.node_root),
+            n_x + node_line,
+            np.where(has_parent, u0 + node_parent, n_x + node_root),
         ])  # fmt: skip
         vals = np.concatenate([np.ones(n_u), -np.ones(n_u), -np.ones(n_u)])
         add(rows, cols, vals, n_u, -np.inf, 0.0)
@@ -732,7 +743,7 @@ def solve_programme(
         # cannot all run, so at most (size - 1) of them do. Pairs and triples whose smaller
         # parts fit.
         cost = lines["o"].to_numpy(float)
-        fits = np.flatnonzero((cost <= budget) & (lines["ub"].to_numpy() > 0))
+        fits = np.flatnonzero((cost <= budget) & (line_ub > 0))
         cover_rows, cover_cols, cover_rhs = [], [], []
         for i, j in combinations(fits, 2):
             if cost[i] + cost[j] > budget:

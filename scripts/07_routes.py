@@ -665,6 +665,13 @@ SKIPPED = {}  # reason -> relations left out of extensions and reroutes (ruling 
 IN_ONLY_WHY = {}  # (pickup, streets of the way in) -> why the path has no both_ways row
 EV_FATE = {}  # shuttle path signature -> {what happened: number of everyday candidates}
 FATE = {"on": False, "done": False}  # counted once: in the wider run, then while rows are written
+# ruling 11: a shuttle path's timing rule, ranked (a detour and the uniform direct path first)
+RULE_RANK = {None: 0, "uniform": 0, **{r: i + 1 for i, r in enumerate(RULE_PATHS)}}
+
+
+def from_main_road(c):
+    """True for an everyday candidate built on a main-road direct path (ruling 11)."""
+    return c.type == "everyday" and c.parent_sig is not None and RULE_RANK[c.parent_sig[3]] > 0
 
 
 def fate(sig, what):
@@ -770,6 +777,7 @@ def uses_street_twice(legs):
 
 
 IN_DROPS = {}  # n_hex -> [(type, repeated metres, streets)] dropped for the way in (step 10)
+DUPS = {}  # n_hex -> {path key: everyday candidates folded into the stored one} (ruling 12)
 
 
 def twice_in(legs, kind, n_hex):
@@ -898,14 +906,14 @@ def generate(n_hex):
     n_sh = len(cands)
     say(f"   {n_sh} shuttle rows with {n_hex} hexagons per desert")
     # ----- everyday lines: the same via-points as a shuttle path, then on to a B end
+    # Ruling 11 of the team leader (9 Dec 13:40, confirmed 13 Dec): an everyday line is built
+    # from every direct shuttle path, the main_road_11 and main_road_15 paths included, under
+    # exactly the same rules as every other everyday line. The signature carries the path's
+    # timing rule (None for a detour) so that each line links to its own shuttle path.
     sh_paths = {}
     for cnd in cands:
-        if (
-            cnd.type == "shuttle"
-            and cnd.pattern in ("direct", "in_only")
-            and (cnd.direct_rule in (None, "uniform"))
-        ):  # the everyday version of the direct path is built on the uniform direct path only
-            sh_paths[(cnd.pickup, cnd.vias, tuple(edges_sequence(cnd.legs)))] = cnd
+        if cnd.type == "shuttle" and cnd.pattern in ("direct", "in_only"):
+            sh_paths[(cnd.pickup, cnd.vias, tuple(edges_sequence(cnd.legs)), cnd.direct_rule)] = cnd
     via_node = dict(zip(V["via_id"], V["node"], strict=True))
     via_desert = dict(zip(V["via_id"], V["desert_id"], strict=True))
     near_a = {}
@@ -923,8 +931,8 @@ def generate(n_hex):
         )
         for did in DESERT_AREA
     }
-    for sig, sp in sorted(sh_paths.items(), key=lambda kv: kv[0]):
-        key, vids, _ = sig
+    for sig, sp in sorted(sh_paths.items(), key=lambda kv: (kv[0][:3], RULE_RANK[kv[0][3]])):
+        key, vids, _, _ = sig
         last_desert = via_desert[vids[-1]] if vids else None
         b_opts = ["anc_stadium"] + (b_by_desert.get(last_desert, []) if vids else [])
         vn = [int(via_node[v]) for v in vids]
@@ -1381,8 +1389,12 @@ def run(n_hex):
     cands, direct = generate(n_hex)
     out, seen = [], set()
     out_drops, n_out_drops = {}, {}  # dropped because the way out drives a street piece twice
-    # one candidate per line on the same streets: keep the one with the fewest via-points
-    cands = sorted(cands, key=lambda c: (len(c.vias), c.vias))
+    # one candidate per line on the same streets: keep the one with the fewest via-points. Ruling
+    # 11: a line of a main-road direct path that is the same line as one already given by another
+    # path is de-duplicated into that line (case a), so it comes after the others with as many
+    # via-points; two main-road paths on the same streets share one line (case b).
+    cands = sorted(cands, key=lambda c: (len(c.vias), c.vias, from_main_road(c)))
+    DUPS[n_hex] = dups = {}  # path key -> the later candidates with the same key (ruling 12)
     false_ev = set()
     for c in cands:
         if c.false_detour:  # ruling 8 of 05:05: the direct route under a via label
@@ -1400,6 +1412,7 @@ def run(n_hex):
         sg = path_key(c)
         if sg in seen:
             if c.type == "everyday":
+                dups.setdefault(sg, []).append(c)
                 fate(
                     c.parent_sig, "same streets and ends as a line of a path with fewer via-points"
                 )
@@ -1484,6 +1497,31 @@ for sg in sig_list:
         pk = (c.pickup, sg[7], c.direct_rule)
         if pk not in SHUTTLE_PATH:
             SHUTTLE_PATH[pk] = f"path_{c.pickup}_{len(SHUTTLE_PATH):04d}"
+
+
+def parent_path(c):
+    """The path_id of the shuttle path an everyday candidate is built on (None if not stored)."""
+    key, _, edges, rule = c.parent_sig
+    return SHUTTLE_PATH.get((key, edges, rule))
+
+
+# Ruling 12 of the team leader (9 Dec 13:40, confirmed 13 Dec): sh_merkala_006 is removed under
+# ruling 8, by name. It is Merkala's direct route plus 57 m on the same secondary road (Hausdorff
+# distance 18 m), in_only, wider set only, with the same residents within 500 m as the direct
+# route. Its path leaves the table with the everyday lines built on it, except a line another kept
+# path also gives (printed). No tolerance is introduced. The names are the ones the generator
+# gives (ids are numbered before the removal, so no other row is renamed); the script stops if
+# the named rows are not the ones the ruling describes.
+RULED_OUT_PATHS = {"path_merkala_0018": ("merkala", ["d5_h4"])}
+RULED_OUT_ROWS = {"sh_merkala_006": ("path_merkala_0018", "in_only", True)}
+R12_ROWS, R12_EV_GONE, R12_EV_KEPT = [], [], []
+ROW_OF = {}  # path key -> (route_id, shuttle_path_id) of the stored row
+ALL_EV = {}  # path key -> every everyday candidate giving that line, stored one first
+for _c in base_cands + wide_cands:
+    if _c.type == "everyday":
+        _k = path_key(_c)
+        ALL_EV.setdefault(_k, []).extend([_c] + DUPS[VIA_HEX["base"]].get(_k, [])
+                                         + DUPS[VIA_HEX["wider"]].get(_k, []))  # fmt: skip
 counter = {}
 
 
@@ -1539,6 +1577,16 @@ prefix = {"shuttle": "sh", "everyday": "ev", "extension": "ex", "reroute": "rr",
 for sg in sig_list:
     c = union[sg]
     pk = sg
+    if c.type == "everyday" and parent_path(c) in RULED_OUT_PATHS:  # ruling 12
+        _alt = [d for d in ALL_EV.get(sg, [])
+                if parent_path(d) is not None and parent_path(d) not in RULED_OUT_PATHS]  # fmt: skip
+        if not _alt:
+            R12_EV_GONE.append((parent_path(c), c.end_a, c.end_b, list(c.vias), pk in base_sigs))
+            fate(c.parent_sig, "removed with its shuttle path (ruling 12)")
+            continue
+        R12_EV_KEPT.append((parent_path(c), c.end_a, c.end_b, parent_path(_alt[0]),
+                            list(_alt[0].vias)))  # fmt: skip
+        c = _alt[0]
     asm = assemble(c)
     if asm is None:
         if c.type == "everyday":
@@ -1593,17 +1641,17 @@ for sg in sig_list:
         out_km = sum(lg.km for lg in c.out_legs) + line_part_km(c)
     if c.type == "shuttle":
         path_id = SHUTTLE_PATH[(c.pickup, sg[7], c.direct_rule)]
-        PATH_IN[path_id] = (c.pickup, sg[7], list(c.vias), c.direct_rule)
+        if path_id not in RULED_OUT_PATHS:
+            PATH_IN[path_id] = (c.pickup, sg[7], list(c.vias), c.direct_rule)
         sh_path = None
     else:
         path_id = None
         sh_path = None
         if c.type == "everyday":
-            key, vids, edges = c.parent_sig
-            # the direct path's line belongs to the uniform direct row, a detour's to its own
-            # row: a detour whose via-point lies on the direct path has the same streets, so the
-            # streets alone cannot tell the two apart
-            sh_path = SHUTTLE_PATH.get((key, edges, None if vids else "uniform"))
+            # the direct path's line belongs to its own direct row (uniform, or a main-road rule
+            # under ruling 11), a detour's to its own row: a detour whose via-point lies on the
+            # direct path has the same streets, so the streets alone cannot tell the two apart
+            sh_path = parent_path(c)
     name = {
         "shuttle": c.pickup,
         "everyday": c.pickup,
@@ -1612,6 +1660,10 @@ for sg in sig_list:
         "reroute": None if ln is None else f"{ln['line']}_{int(ln['osm_route_id'])}",
     }[c.type]
     rid = next_id(f"{prefix[c.type]}_{name}")
+    if path_id in RULED_OUT_PATHS:  # ruling 12: the id is used up, so no other row is renamed
+        R12_ROWS.append((rid, path_id, c.pickup, list(c.vias), c.pattern, pk not in base_sigs,
+                         length_km, round(minutes_in - uni[c.pickup][0], 9)))  # fmt: skip
+        continue
     if c.type != "shuttle":
         st = choose_stops(c, line, kept, lo, hi)
         gaps = np.diff([p for p, *_ in st])
@@ -1630,6 +1682,7 @@ for sg in sig_list:
                                   "existing_stop_id": sid if sid is not None else pd.NA,
                                   "geometry": Point(lon, lat)})  # fmt: skip
     coords_ll = np.c_[TO_LL.transform(path_m[:, 0], path_m[:, 1])]
+    ROW_OF[pk] = (rid, sh_path)
     rows.append({
         "route_id": rid, "type": c.type, "pickup": c.pickup,
         "existing_line": ln["line"] if ln is not None else None,
@@ -1662,15 +1715,78 @@ for pid in _alone:
     print(f"      {pid} via {vids}: {IN_ONLY_WHY.get((key, edges), 'reason not recorded')}")
 _with_line = {_r["shuttle_path_id"] for _r in rows if _r["type"] == "everyday"}
 _fates = {}
-for (key, vids, edges), what in EV_FATE.items():
-    pid = SHUTTLE_PATH.get((key, edges, None if vids else "uniform"))
+for (key, vids, edges, rule), what in EV_FATE.items():
+    pid = SHUTTLE_PATH.get((key, edges, rule))
     for k_, n_ in what.items():
         _fates.setdefault(pid, {})[k_] = _fates.setdefault(pid, {}).get(k_, 0) + n_
-# the everyday line of a direct path is built on the uniform direct path only (see generate())
-_no_line = sorted(
-    pid for pid, (_, _, _, rule) in PATH_IN.items()
-    if pid not in _with_line and rule in (None, "uniform")
-)  # fmt: skip
+# ruling 11: every direct shuttle path, main-road ones included, has an everyday line. A
+# main-road path whose line was de-duplicated into a stored line is scored through that line:
+# (b) when the stored line belongs to another direct path of the same pick-up point on the same
+# streets, (a) otherwise. Any other direct path with no line is listed with the rule it fails.
+_shared, _no_line = [], []
+for pid, (key, edges, vids, rule) in sorted(PATH_IN.items()):
+    if pid in _with_line:
+        continue
+    if rule not in (None, "uniform"):
+        own = ("everyday", key, None, f"anc_{key}", "anc_stadium", None, None, edges, None)
+        if own in ROW_OF:
+            via_rid, via_pid = ROW_OF[own]
+            same_path = (via_pid in PATH_IN and PATH_IN[via_pid][0] == key
+                         and PATH_IN[via_pid][1] == edges and PATH_IN[via_pid][3] is not None)  # fmt: skip
+            _shared.append((pid, rule, via_rid, via_pid, "b" if same_path else "a"))
+            continue
+    _no_line.append(pid)
+_main = sorted(p for p, v in PATH_IN.items() if v[3] not in (None, "uniform"))
+say(
+    f"ruling 11: everyday lines of the {len(_main)} main-road direct paths: "
+    f"{sum(1 for p in _main if p in _with_line)} have a line of their own, {len(_shared)} share a "
+    f"line stored under another path, {sum(1 for p in _main if p in _no_line)} have none"
+)
+for pid, rule, via_rid, via_pid, case in _shared:
+    print(
+        f"      {pid} ({rule}): case ({case}), "
+        + ("the same streets as direct path " if case == "b" else "the same line as ")
+        + f"{via_pid}; scored through {via_rid}"
+    )
+if RULED_OUT_ROWS:
+    say(f"ruling 12: {len(R12_ROWS)} shuttle rows removed by name")
+    for rid, pid, key, vids, pat, wo, km, extra in R12_ROWS:
+        print(f"      {rid} ({pid}) {key} via {vids} {pat}, {km:.3f} km, +{extra:.2f} min over the "
+              f"direct route, {'wider set only' if wo else 'base set'}")  # fmt: skip
+    _got = {rid: (pid, pat, wo) for rid, pid, _, _, pat, wo, _, _ in R12_ROWS}
+    _want = {rid: (pid, pat, wo) for rid, (pid, pat, wo) in RULED_OUT_ROWS.items()}
+    _desc = {pid: (key, vids) for _, pid, key, vids, *_ in R12_ROWS}
+    if _got != _want or any(_desc.get(p) != (k, v) for p, (k, v) in RULED_OUT_PATHS.items()):
+        raise SystemExit(
+            f"ruling 12: the rows removed by name are not the ones the ruling describes: removed "
+            f"{_got} with paths {_desc}; ruling: {_want} with paths {RULED_OUT_PATHS}. The route "
+            f"names have moved: stop and ask the team leader."
+        )
+    say(f"ruling 12: everyday lines built on {sorted(RULED_OUT_PATHS)}: {len(R12_EV_GONE)} removed, "
+        f"{len(R12_EV_KEPT)} kept because another kept path also gives them")  # fmt: skip
+    for pid, a, b, vids, base in R12_EV_GONE:
+        print(f"      removed: {a} -> {b} via {vids} ({'base set' if base else 'wider set only'})")
+    for pid, a, b, other, vids in R12_EV_KEPT:
+        print(f"      kept: {a} -> {b}, now linked to {other} via {vids}")
+    # for the record only (ruling 12): every other detour row whose path lies within end_snap_m of
+    # its direct path (Hausdorff distance), with its extra minutes. None of them is removed.
+    _dir_m = {_r["pickup"]: LineString(to_m(np.asarray(_r["geometry"].coords))) for _r in rows
+              if _r["type"] == "shuttle" and _r["direct_rule"] == "uniform"}  # fmt: skip
+    _close = []
+    for _r in rows:
+        if _r["type"] == "shuttle" and _r["pattern"] != "direct":
+            hd = LineString(to_m(np.asarray(_r["geometry"].coords))).hausdorff_distance(
+                _dir_m[_r["pickup"]]
+            )
+            if hd < END_SNAP_M:
+                _close.append((_r["route_id"], _r["via"], _r["pattern"], hd,
+                               _r["extra_minutes_in"], _r["extra_minutes_out"]))  # fmt: skip
+    say(
+        f"ruling 12, for the record: other detour rows within {END_SNAP_M:g} m (Hausdorff) of "
+        f"their direct path: {len(_close)} (none removed)"
+    )
+    for rid, vids, pat, hd, ei, eo in _close:
+        print(f"      {rid} via {vids} {pat}: {hd:.0f} m, +{ei:.2f} min in, +{eo:.2f} min out")
 # Bias audit of 9 Dec 05:46, finding 1: ruling 8 removes only a detour whose streets equal the
 # direct route's exactly. The detours that add the least are listed here with what they add, so
 # that tickets 11 and 13 can name a near-copy of the direct route. No tolerance is applied: the

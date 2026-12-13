@@ -45,7 +45,7 @@ The 24 mapped stops attached to no line are not counted. The 2030 table is the c
 
 \textbf{OpenStreetMap routes.} Of 99 mapped routes, 84 are one unbroken path, 10 were repaired by filling gaps with the shortest road path (longest gap 2.65 km), and 5 are marked incomplete and are never extended or rerouted (ticket 19).
 
-\begin{figure}[htbp]\centering\includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{../figures/bus_network_2030.jpg}\caption{The 2030 network used for walking times: today's mapped lines, line 19 as drawn from the 2018-2019 study, and our approximation of the planned rapid-bus corridor. Source: \texttt{\small figures/bus\_network\_2030.png}, branch \texttt{\small bus-network-2030} (ticket 19, draft PR \#33), script \texttt{\small scripts/03b\_bus\_network\_2030.py}.}\end{figure}
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{../figures/bus_network_2030.jpg}\caption{The 2030 network used for walking times: today's mapped lines, line 19 as drawn from the 2018-2019 study, and our approximation of the planned rapid-bus corridor. Source: \texttt{\small figures/bus\_network\_2030.png}, on \texttt{\small main} (ticket 19, PR \#33), script \texttt{\small scripts/03b\_bus\_network\_2030.py}.}\end{figure}
 
 \section{Method}
 \begin{figure}[htbp]\centering
@@ -130,7 +130,7 @@ Walking speed 5 km/h (auditor's count) & 56,949 (4.1\%) & 80,020 (5.7\%) \\
 Beyond 5 minutes & 458,949 (32.9\%) & 478,419 (34.3\%) \\
 Beyond 15 minutes & 21,481 (1.5\%) & 43,692 (3.1\%) \\
 \bottomrule\end{tabularx}
-\par\smallskip\raggedright\footnotesize Source: \texttt{\small access\_sensitivity.csv} and \texttt{\small access\_by\_zone.csv} (ticket 06, script \texttt{\small scripts/04\_walk\_access.py}, branch \texttt{\small walk-access}, draft PR \#34).
+\par\smallskip\raggedright\footnotesize Source: \texttt{\small access\_sensitivity.csv} and \texttt{\small access\_by\_zone.csv} (ticket 06, script \texttt{\small scripts/04\_walk\_access.py}, PR \#34, on \texttt{\small main}).
 \end{table}
 
 Within 10 minutes plus beyond 10 minutes equals HCP's population in every zone. The second population pattern is a deliberately pessimistic pattern, not a maximum: other even spreads give higher counts (214,548 if industrial cells are kept, auditor's count). It shows how much the answer rests on where GHS-POP places people inside each zone.
@@ -162,7 +162,7 @@ Read with care:
 
 \textbf{The 2030 additions change walking access little.} Line 19 and the rapid-bus line lower the count from 80,792 to 74,972 (all stops). By straight line, 228,072 residents live within 500 m of a rapid-bus station, but only 3,782 of them are not already within 500 m of today's stops; together with line 19 the two bring 4,435 more residents within 500 m of a stop (0.3\%). Both run along roads that already have stops. This counts where stops are, not how often or how fast buses run, so it does not measure what the rapid-bus line changes for passengers.
 
-\begin{figure}[htbp]\centering\includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{../figures/walk_access.jpg}\caption{Walking time from each 100 m cell to the nearest stop on the 2030 stop table (today's mapped stops + line 19 as drawn + planned rapid-bus stations). Left: all stops. Middle, labelled ``urban'': without stops served only by regional or industrial lines. Right: share of each zone's residents beyond 10 minutes. The right panel shows the main case only; the order of zones changes with the method (section 4). Source: \texttt{\small figures/walk\_access.png}, branch \texttt{\small walk-access} (ticket 06, draft PR \#34).}\end{figure}
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{../figures/walk_access.jpg}\caption{Walking time from each 100 m cell to the nearest stop on the 2030 stop table (today's mapped stops + line 19 as drawn + planned rapid-bus stations). Left: all stops. Middle, labelled ``urban'': without stops served only by regional or industrial lines. Right: share of each zone's residents beyond 10 minutes. The right panel shows the main case only; the order of zones changes with the method (section 4). Source: \texttt{\small figures/walk\_access.png} (ticket 06, PR \#34, on \texttt{\small main}).}\end{figure}
 
 \section{Results: transport deserts}
 
@@ -199,34 +199,34 @@ Without regional and industrial lines, 15 min & 6 groups, 72.5\% & 5 groups, 70.
 \par\smallskip\raggedright\footnotesize Source: \texttt{\small cluster\_diagnostics.csv} (ticket 08).
 \end{table}
 
-With all stops and the 50\% line, the share stays between 30.6\% and 45.5\% across the thresholds and floors we ran. It is not stable under the other choices. The 50\% line was fixed before any result and is the one setting with no alternative in our tables: an auditor's re-run gives 58.7\% at a 40\% line (8 groups, 63,957 residents, 43,980 beyond 10 minutes) and 40.2\% at a 60\% line. Two hexagons in Médina with 45\% of their residents beyond 10 minutes (10,333 such residents) fall just under the line. Without stops served only by regional or industrial lines the share is 52.2\% to 58.4\% at 10 minutes and 64.8\% to 72.5\% at 15 minutes, because Gueznaia (180 to 68 stops) and Laaouama (93 to 30) then lose most of their stops and Al Bahraoyine 20 of its 47.
+With all stops and the 50\% line, the share stays between 30.6\% and 45.5\% across the thresholds and floors we ran. It is not stable under the other choices. The 50\% line was fixed before any result; the other lines, in our tables since 12 December, give 58.7\% at a 40\% line (8 groups, 63,957 residents, 43,980 beyond 10 minutes) and 40.2\% at a 60\% line. Two hexagons in Médina with 45\% of their residents beyond 10 minutes (10,333 such residents) fall just under the line. Without stops served only by regional or industrial lines the share is 52.2\% to 58.4\% at 10 minutes and 64.8\% to 72.5\% at 15 minutes, because Gueznaia (180 to 68 stops) and Laaouama (93 to 30) then lose most of their stops and Al Bahraoyine 20 of its 47.
 
 The desert groups are thinly populated outskirts (1,164 residents per km\textsuperscript{2} on average), not dense districts. Half of the desert residents beyond 10 minutes (15,573 of 30,905) are between 10 and 15 minutes from a stop.
 
 \textbf{Neighbourhood types.} The four k-means types hold 1,054,053, 326,102, 10,052 and 5,687 residents. They describe the city; they are not used to draw deserts.
 
-\begin{figure}[htbp]\centering\includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{../figures/deserts_map.jpg}\caption{Desert groups D1 to D7 under the written rule (hatched), over the four k-means neighbourhood types (colours, a description only). Numbers 1 to 5 are the hexagons chosen for an imagery check. The figure's legend says 'checked'; the check has not been done yet (section 7). Lines and stops drawn are today's network; the rule uses the 2030 stops. Source: \texttt{\small figures/deserts\_map.png}, branch \texttt{\small deserts-map} (ticket 09, script \texttt{\small scripts/06b\_deserts\_map.py}), still under review.}\end{figure}
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{../figures/deserts_map.jpg}\caption{Desert groups D1 to D7 under the written rule (hatched), over the four k-means neighbourhood types (colours, a description only). Numbers 1 to 5 are the hexagons chosen for an imagery check. The figure's legend says 'checked'; the check has not been done yet (section 7). Lines and stops drawn are today's network; the rule uses the 2030 stops. Source: \texttt{\small figures/deserts\_map.png} (ticket 09, script \texttt{\small scripts/06b\_deserts\_map.py}, PR \#37, on \texttt{\small main}, where the legend was corrected on 12 December).}\end{figure}
 
 \section{Routes}
 
-The route settings of section 3.5 were fixed in \texttt{\small config/assumptions.yaml} (commit \texttt{\small db19d36}, branch \texttt{\small route-settings}) before any route was scored: every cap, range and judgement value, with its basis, and the value of each used for headline sentences.
+The route settings of section 3.5 were fixed in \texttt{\small config/assumptions.yaml} (8 December, commit \texttt{\small db19d36}; on \texttt{\small main} as \texttt{\small 63a2195}) before any route was scored: every cap, range and judgement value, with its basis, and the value of each used for headline sentences.
 
 <!-- ROUTES-RESULTS -->
 
 The route method is specified and audited but was not run on Tangier before the deadline. What exists:
 
 \begin{itemize}
-\item the route generator (ticket 10, \texttt{\small scripts/07\_routes.py}, branch \texttt{\small build/t10-r2}): allowed ends, candidate lines of five types, their paths and stops;
+\item the route generator (ticket 10, \texttt{\small scripts/07\_routes.py}, PR \#39, on \texttt{\small main}): allowed ends, candidate lines of five types, their paths and stops; run on the real tables on 9 December, after the hand-in, it gives 5,884 candidate lines, none of them scored;
 \item the match-day score (ticket 11, \texttt{\small scripts/08\_matchday\_score.py}, branch \texttt{\small build/t11}): fans' minutes, buses and stadium load for each shuttle candidate;
 \item the daily score (ticket 12, \texttt{\small scripts/09\_daily\_score.py}, branch \texttt{\small build/t12-r2}): residents' minutes saved and the uptake measured on today's lines;
 \item the evaluation (ticket 13, \texttt{\small scripts/10\_stress\_test.py}, branch \texttt{\small build/t13-r2}): the integer programme with the five levels above.
 \end{itemize}
 
-These are committed first versions. They are not yet integrated with each other, run on the real tables, or reviewed. We therefore give no route result, no chosen route and no net minutes. The diagnosis does not depend on them. Two of its results bear on the route question: the 2030 additions bring few new residents near a stop, and the desert groups hold under half of the residents far from a stop, so, under the rule as fixed, routes aimed at the desert groups would pass near under half of them.
+The three scoring scripts are committed first versions. They are not yet integrated with each other, run on the real tables, or reviewed. We therefore give no route result, no chosen route and no net minutes. The diagnosis does not depend on them. Two of its results bear on the route question: the 2030 additions bring few new residents near a stop, and the desert groups hold under half of the residents far from a stop, so, under the rule as fixed, routes aimed at the desert groups would pass near under half of them.
 
 \section{Limits and next steps}
 
-\textbf{How the method was checked.} An audit of the method (draft PR \#31, \texttt{\small docs/audit.md}) gave 40 findings: 3 blocking, 33 to fix before submission, 4 to state as a limit. Most findings concerned choices that leaned toward our hypothesis. Each ticket run on real data then had its own bias audit. The audits were done by AI agents; the same assistant helped write earlier parts of the repository, so they are not fully independent. The pull requests of tickets 03, 06, 07 and 19 are open and not yet reviewed by a teammate.
+\textbf{How the method was checked.} An audit of the method (PR \#31, \texttt{\small docs/audit.md}) gave 40 findings: 3 blocking, 33 to fix before submission, 4 to state as a limit. Most findings concerned choices that leaned toward our hypothesis. Each ticket run on real data then had its own bias audit. The audits were done by AI agents; the same assistant helped write earlier parts of the repository, so they are not fully independent. The pull requests of tickets 03, 06 to 10 and 19 and of the audit were merged on 13 December without a teammate's review.
 
 \textbf{Blocking findings and where they stand.}
 
@@ -234,7 +234,7 @@ These are committed first versions. They are not yet integrated with each other,
 \item \emph{The programme was not fully specified for the direct route} (one variable for both the shuttle and its everyday line; criterion 6 could remove a direct route that saves nothing). Fixed in the rulings: x and z are separate, the usual approach is always feasible and scores 0, and no direct route is ever removed. Not yet run on Tangier.
 \item \emph{The detour was credited with the everyday line's minutes, and Run B could not contain that line.} Fixed in the rulings: the row ``direct shuttles plus the same lines'' is added, and Run B includes Run A's lines run separately. Not yet run on Tangier.
 \item \emph{The desert clusters mostly redrew the zones and fixed the number of deserts in advance.} Fixed: deserts follow the written rule of section 3.4, zero is allowed, and k-means is a description (agreement with zones 0.047).
-\item \emph{Ticket 03's own audit: the stadium drop-off limit (180 buses an hour, no source found) was worked back from our own demand.} It covers the pre-match peak (169.9 buses an hour) but not the post-match peak that ticket 11 measures (339.8). Under the rulings drop-off is a check printed for the whole match-day plan, not a constraint on routes. Its value is still to be decided by a person.
+\item \emph{Ticket 03's own audit: the stadium drop-off limit (180 buses an hour, no source found) was worked back from our own demand.} It covers the pre-match peak (169.9 buses an hour) but not the post-match peak that ticket 11 measures (339.8). Under the rulings drop-off is a check printed for the whole match-day plan, not a constraint on routes. Since 12 December the entry holds 350 and says it is a size we report, not a limit.
 \end{enumerate}
 
 \textbf{Sensitivity of the headline.}
@@ -277,7 +277,7 @@ These are committed first versions. They are not yet integrated with each other,
 \item The 33 findings marked ``fix before submission''.
 \end{itemize}
 
-\textbf{Next steps.} Run tickets 10 to 13 on the real tables and report the five levels for each detour cap and horizon; add the industrial-land case to the sensitivity table and the 40\% and 60\% lines to the desert rule's; have a teammate review each pull request and read the imagery.
+\textbf{Next steps.} Score the routes (tickets 11 to 13) on the real tables and report the five levels for each detour cap and horizon; add the industrial-land case to the sensitivity table; have a teammate review what was merged and read the imagery.
 
 \section{Reproducibility}
 
@@ -292,7 +292,7 @@ uv run python scripts/check\_repo.py     \# settings, HCP file, no stray data
 \begin{itemize}
 \item Every uncertain value is in \texttt{\small config/assumptions.yaml}, with its role, unit, basis and other values; every dataset is in \texttt{\small config/sources.yaml} with its link, licence and date pulled. Data files are not committed, except the HCP file; the scripts download what they need.
 \item Each script checks its own merge tests and stops with a clear message if one fails. The walking-access script runs in about 11 seconds.
-\item Scripts: \texttt{\small 00\_boundaries.py}, \texttt{\small 01\_hcp\_tables.py}, \texttt{\small 02\_bus\_network.py}, \texttt{\small 03\_population\_grid.py}, \texttt{\small 03b\_bus\_network\_2030.py}, \texttt{\small 04\_walk\_access.py}, \texttt{\small 05\_hexagons.py}, \texttt{\small 06\_deserts.py}, \texttt{\small 06b\_deserts\_map.py}; the route scripts \texttt{\small 07\_routes.py} to \texttt{\small 10\_stress\_test.py} are on their build branches.
-\item The results in this report come from the branches \texttt{\small walk-access} (PR \#34), \texttt{\small hexagons} (PR \#35), \texttt{\small bus-network-2030} (PR \#33), \texttt{\small anchors} (PR \#32), \texttt{\small deserts}, \texttt{\small deserts-map} and \texttt{\small audit} (PR \#31), run on the real data on 8 December 2026.
+\item Scripts: \texttt{\small 00\_boundaries.py}, \texttt{\small 01\_hcp\_tables.py}, \texttt{\small 02\_bus\_network.py}, \texttt{\small 03\_population\_grid.py}, \texttt{\small 03b\_bus\_network\_2030.py}, \texttt{\small 04\_walk\_access.py}, \texttt{\small 05\_hexagons.py}, \texttt{\small 06\_deserts.py}, \texttt{\small 06b\_deserts\_map.py}, \texttt{\small 07\_routes.py}; the scoring scripts \texttt{\small 08\_matchday\_score.py} to \texttt{\small 10\_stress\_test.py} are on their build branches.
+\item The results in this report come from the branches \texttt{\small walk-access} (PR \#34), \texttt{\small hexagons} (PR \#35), \texttt{\small bus-network-2030} (PR \#33), \texttt{\small anchors} (PR \#32), \texttt{\small deserts}, \texttt{\small deserts-map} and \texttt{\small audit} (PR \#31), run on the real data on 8 December 2026 and merged into \texttt{\small main} on 13 December.
 \end{itemize}
 

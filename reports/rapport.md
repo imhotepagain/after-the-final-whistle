@@ -2,7 +2,7 @@
 
 **« Qui, à Tanger, vit loin d’un arrêt de bus formel, et les navettes de la Coupe du monde 2030 pourraient-elles devenir des lignes du quotidien pour ces habitants ? »**
 
-Équipe vastech. Datathon Data-Territoires 2026 (HCP), thème *Urbanisation, habitat et mobilité*. Rapport final, 8 décembre 2026.
+Équipe vastech. Datathon Data-Territoires 2026 (HCP), thème *Urbanisation, habitat et mobilité*. Rapport final, 8 décembre 2026. Références au dépôt mises à jour le 13 décembre 2026, à la fusion de ses pull requests ; aucun chiffre ni figure n’est modifié.
 
 Dépôt : github.com/imhotepagain/after-the-final-whistle
 
@@ -48,7 +48,7 @@ Les 24 arrêts cartographiés rattachés à aucune ligne ne sont pas comptés. L
 
 ![Le réseau de bus 2030](figures/bus_network_2030.png)
 
-*Figure 1. Le réseau 2030 utilisé pour les temps de marche : les lignes cartographiées aujourd’hui, la ligne 19 telle que tracée d’après l’étude de 2018-2019, et notre approximation du corridor de BHNS prévu. Source : `figures/bus_network_2030.png`, branche `bus-network-2030` (ticket 19, PR #33 en brouillon), script `scripts/03b_bus_network_2030.py` (légendes en anglais).*
+*Figure 1. Le réseau 2030 utilisé pour les temps de marche : les lignes cartographiées aujourd’hui, la ligne 19 telle que tracée d’après l’étude de 2018-2019, et notre approximation du corridor de BHNS prévu. Source : `figures/bus_network_2030.png`, sur `main` (ticket 19, PR #33), script `scripts/03b_bus_network_2030.py` (légendes en anglais).*
 
 ## 3. Méthode
 
@@ -120,7 +120,7 @@ Tous les chiffres de cette section sont sur la table des arrêts 2030, sauf ment
 | Au-delà de 5 minutes | 458 949 (32,9 %) | 478 419 (34,3 %) |
 | Au-delà de 15 minutes | 21 481 (1,5 %) | 43 692 (3,1 %) |
 
-*Source : `access_sensitivity.csv` et `access_by_zone.csv` (ticket 06, script `scripts/04_walk_access.py`, branche `walk-access`, PR #34 en brouillon).*
+*Source : `access_sensitivity.csv` et `access_by_zone.csv` (ticket 06, script `scripts/04_walk_access.py`, PR #34, sur `main`).*
 
 À moins de 10 minutes plus au-delà de 10 minutes égale la population HCP dans chaque zone. Le second motif de population est un motif délibérément pessimiste, pas un maximum : d’autres répartitions égales donnent des chiffres plus élevés (214 548 si l’on garde les cellules industrielles, calcul de l’auditeur). Il montre combien la réponse repose sur l’endroit où GHS-POP place les gens à l’intérieur de chaque zone.
 
@@ -149,7 +149,7 @@ Tous les chiffres de cette section sont sur la table des arrêts 2030, sauf ment
 
 ![Accès à pied sur la table des arrêts 2030](figures/walk_access.png)
 
-*Figure 3. Temps de marche de chaque cellule de 100 m jusqu’à l’arrêt le plus proche sur la table des arrêts 2030 (arrêts cartographiés aujourd’hui + ligne 19 telle que tracée + stations de BHNS prévues). À gauche : tous les arrêts. Au milieu, marqué « urban » : sans les arrêts desservis uniquement par des lignes régionales ou industrielles. À droite : part des habitants de chaque zone au-delà de 10 minutes de marche. Le panneau de droite ne montre que le cas principal ; l’ordre des zones change avec la méthode (section 4). Source : `figures/walk_access.png`, branche `walk-access` (ticket 06, PR #34 en brouillon) (légendes en anglais).*
+*Figure 3. Temps de marche de chaque cellule de 100 m jusqu’à l’arrêt le plus proche sur la table des arrêts 2030 (arrêts cartographiés aujourd’hui + ligne 19 telle que tracée + stations de BHNS prévues). À gauche : tous les arrêts. Au milieu, marqué « urban » : sans les arrêts desservis uniquement par des lignes régionales ou industrielles. À droite : part des habitants de chaque zone au-delà de 10 minutes de marche. Le panneau de droite ne montre que le cas principal ; l’ordre des zones change avec la méthode (section 4). Source : `figures/walk_access.png` (ticket 06, PR #34, sur `main` ; légendes en anglais).*
 
 ## 5. Résultats : déserts de transport
 
@@ -166,7 +166,7 @@ Selon la règle écrite, 135 hexagones sont éloignés. Sept groupes franchissen
 | D7 | Médina | 1 | 1 276 | 1 276 |
 | **Les 7** | | **42** | **36 046** | **30 905** |
 
-*Source : `desert_centres.parquet` et `cluster_diagnostics.csv` (ticket 08, script `scripts/06_deserts.py`, branche `deserts`, PR brouillon #36). Zones telles que données dans cette table.*
+*Source : `desert_centres.parquet` et `cluster_diagnostics.csv` (ticket 08, script `scripts/06_deserts.py`, PR #36, sur `main`). Zones telles que données dans cette table.*
 
 Trois des sept groupes et 23 831 des 36 046 habitants sont à Gueznaia. Si les hexagones de Gueznaia ne sont jamais comptés comme éloignés, il reste 4 groupes, comptant 12 215 habitants, dont 10 664 au-delà de 10 minutes de marche : 14,2 % de tous les habitants au-delà de 10 minutes de marche, ou 21,1 % de ceux qui vivent hors des hexagones de Gueznaia. Médina compte 23 581 habitants au-delà de 10 minutes de marche, mais seuls 2 623 d’entre eux sont dans un groupe de désert.
 
@@ -182,7 +182,7 @@ Trois des sept groupes et 23 831 des 36 046 habitants sont à Gueznaia. Si l
 
 *Source : `cluster_diagnostics.csv` (ticket 08).*
 
-Avec tous les arrêts et le seuil de 50 %, la part reste entre 30,6 % et 45,5 % pour les seuils et planchers que nous avons testés. Elle n’est pas stable sous les autres choix. Le seuil de 50 % a été fixé avant tout résultat et c’est le seul réglage sans alternative dans nos tables : un recalcul de l’auditeur donne 58,7 % avec un seuil de 40 % (8 groupes, 63 957 habitants, 43 980 au-delà de 10 minutes de marche) et 40,2 % avec un seuil de 60 %. Deux hexagones de Médina avec 45 % de leurs habitants au-delà de 10 minutes de marche (10 333 habitants dans ce cas) tombent juste sous le seuil. Sans les arrêts desservis uniquement par des lignes régionales ou industrielles, la part va de 52,2 % à 58,4 % à 10 minutes et de 64,8 % à 72,5 % à 15 minutes, car Gueznaia (de 180 à 68 arrêts) et Laaouama (de 93 à 30) perdent alors la plupart de leurs arrêts, et Al Bahraoyine 20 de ses 47.
+Avec tous les arrêts et le seuil de 50 %, la part reste entre 30,6 % et 45,5 % pour les seuils et planchers que nous avons testés. Elle n’est pas stable sous les autres choix. Le seuil de 50 % a été fixé avant tout résultat ; les autres seuils, dans nos tables depuis le 12 décembre, donnent 58,7 % avec un seuil de 40 % (8 groupes, 63 957 habitants, 43 980 au-delà de 10 minutes de marche) et 40,2 % avec un seuil de 60 %. Deux hexagones de Médina avec 45 % de leurs habitants au-delà de 10 minutes de marche (10 333 habitants dans ce cas) tombent juste sous le seuil. Sans les arrêts desservis uniquement par des lignes régionales ou industrielles, la part va de 52,2 % à 58,4 % à 10 minutes et de 64,8 % à 72,5 % à 15 minutes, car Gueznaia (de 180 à 68 arrêts) et Laaouama (de 93 à 30) perdent alors la plupart de leurs arrêts, et Al Bahraoyine 20 de ses 47.
 
 Les groupes de désert sont des périphéries peu peuplées (1 164 habitants par km² en moyenne), pas des quartiers denses. La moitié des habitants des déserts au-delà de 10 minutes de marche (15 573 sur 30 905) sont entre 10 et 15 minutes d’un arrêt.
 
@@ -190,33 +190,33 @@ Les groupes de désert sont des périphéries peu peuplées (1 164 habitants p
 
 ![Groupes de désert et types de quartiers](figures/deserts_map.png)
 
-*Figure 4. Groupes de désert D1 à D7 selon la règle écrite (hachurés), sur les quatre types de quartiers k-means (couleurs, une description seulement). Les numéros 1 à 5 sont les hexagones choisis pour une vérification sur imagerie. La légende de la figure dit « checked » ; la vérification n’a pas encore été faite (section 7). Les lignes et arrêts dessinés sont le réseau actuel ; la règle utilise les arrêts 2030. Source : `figures/deserts_map.png`, branche `deserts-map` (ticket 09, script `scripts/06b_deserts_map.py`, PR brouillon #37), encore en relecture (légendes en anglais).*
+*Figure 4. Groupes de désert D1 à D7 selon la règle écrite (hachurés), sur les quatre types de quartiers k-means (couleurs, une description seulement). Les numéros 1 à 5 sont les hexagones choisis pour une vérification sur imagerie. La légende de la figure dit « checked » ; la vérification n’a pas encore été faite (section 7). Les lignes et arrêts dessinés sont le réseau actuel ; la règle utilise les arrêts 2030. Source : `figures/deserts_map.png` (ticket 09, script `scripts/06b_deserts_map.py`, PR #37, sur `main`, où la légende a été corrigée le 12 décembre ; légendes en anglais).*
 
 ## 6. Itinéraires
 
-Les paramètres des itinéraires de la section 3.5 ont été fixés dans `config/assumptions.yaml` (commit `db19d36`, branche `route-settings`) avant qu’aucun itinéraire ne soit évalué : chaque plafond, fourchette et valeur de jugement, avec sa justification, et la valeur de chacun utilisée pour les phrases de synthèse.
+Les paramètres des itinéraires de la section 3.5 ont été fixés dans `config/assumptions.yaml` (8 décembre, commit `db19d36` ; sur `main` : `63a2195`) avant qu’aucun itinéraire ne soit évalué : chaque plafond, fourchette et valeur de jugement, avec sa justification, et la valeur de chacun utilisée pour les phrases de synthèse.
 
 <!-- ROUTES-RESULTS -->
 
 La méthode des itinéraires est spécifiée et auditée mais n’a pas été exécutée sur Tanger avant l’échéance. Ce qui existe :
 
-- le générateur d’itinéraires (ticket 10, `scripts/07_routes.py`, branche `build/t10-r2`) : terminus admis, lignes candidates de cinq types, leurs tracés et leurs arrêts ;
+- le générateur d’itinéraires (ticket 10, `scripts/07_routes.py`, PR #39, sur `main`) : terminus admis, lignes candidates de cinq types, leurs tracés et leurs arrêts ; exécuté sur les tables réelles le 9 décembre, après la remise, il donne 5 884 lignes candidates, dont aucune n’est évaluée ;
 - le score de jour de match (ticket 11, `scripts/08_matchday_score.py`, branche `build/t11`) : minutes des supporters, bus et charge au stade pour chaque navette candidate ;
 - le score quotidien (ticket 12, `scripts/09_daily_score.py`, branche `build/t12-r2`) : minutes économisées par les habitants et taux d’usage mesuré sur les lignes actuelles ;
 - l’évaluation (ticket 13, `scripts/10_stress_test.py`, branche `build/t13-r2`) : le programme en nombres entiers avec les cinq niveaux ci-dessus.
 
-Ce sont des premières versions versionnées. Elles ne sont pas encore intégrées entre elles, exécutées sur les tables réelles, ni relues. Nous ne donnons donc aucun résultat d’itinéraire, aucun itinéraire retenu et aucune minute nette. Le diagnostic n’en dépend pas. Deux de ses résultats éclairent la question des itinéraires : les ajouts de 2030 amènent peu de nouveaux habitants près d’un arrêt, et les groupes de désert comptent moins de la moitié des habitants loin d’un arrêt, donc, selon la règle telle que fixée, des itinéraires visant les groupes de désert passeraient près de moins de la moitié d’entre eux.
+Les trois scripts de score sont des premières versions versionnées. Ils ne sont pas encore intégrés entre eux, exécutés sur les tables réelles, ni relus. Nous ne donnons donc aucun résultat d’itinéraire, aucun itinéraire retenu et aucune minute nette. Le diagnostic n’en dépend pas. Deux de ses résultats éclairent la question des itinéraires : les ajouts de 2030 amènent peu de nouveaux habitants près d’un arrêt, et les groupes de désert comptent moins de la moitié des habitants loin d’un arrêt, donc, selon la règle telle que fixée, des itinéraires visant les groupes de désert passeraient près de moins de la moitié d’entre eux.
 
 ## 7. Limites et prochaines étapes
 
-**Comment la méthode a été vérifiée.** Un audit de la méthode (PR #31 en brouillon, `docs/audit.md`) a donné 40 constats : 3 bloquants, 33 à corriger avant la remise, 4 à énoncer comme limites. La plupart des constats portaient sur des choix qui penchaient vers notre hypothèse. Chaque ticket exécuté sur les données réelles a ensuite eu son propre audit de biais. Les audits ont été faits par des agents d’IA ; le même assistant a aidé à écrire des parties antérieures du dépôt, ils ne sont donc pas entièrement indépendants. Les pull requests (PR) des tickets 03, 06, 07 et 19 sont ouvertes et pas encore relues par un membre de l’équipe.
+**Comment la méthode a été vérifiée.** Un audit de la méthode (PR #31, `docs/audit.md`) a donné 40 constats : 3 bloquants, 33 à corriger avant la remise, 4 à énoncer comme limites. La plupart des constats portaient sur des choix qui penchaient vers notre hypothèse. Chaque ticket exécuté sur les données réelles a ensuite eu son propre audit de biais. Les audits ont été faits par des agents d’IA ; le même assistant a aidé à écrire des parties antérieures du dépôt, ils ne sont donc pas entièrement indépendants. Les pull requests (PR) des tickets 03, 06 à 10 et 19 et de l’audit ont été fusionnées le 13 décembre sans relecture par un membre de l’équipe.
 
 **Constats bloquants et où ils en sont.**
 
 1. *Le programme n’était pas entièrement spécifié pour le tracé direct* (une seule variable pour la navette et sa ligne du quotidien ; le critère 6 pouvait écarter un tracé direct qui n’économise rien). Corrigé dans les décisions : x et z sont séparés, l’approche habituelle est toujours réalisable et vaut 0, et aucun tracé direct n’est jamais écarté. Pas encore exécuté sur Tanger.
 2. *Le détour se voyait créditer les minutes de la ligne du quotidien, et Run B ne pouvait pas contenir cette ligne.* Corrigé dans les décisions : la ligne « navettes directes plus les mêmes lignes » est ajoutée, et Run B inclut les lignes de Run A exploitées séparément. Pas encore exécuté sur Tanger.
 3. *Les classes de déserts redessinaient surtout les zones et fixaient d’avance le nombre de déserts.* Corrigé : les déserts suivent la règle écrite de la section 3.4, zéro est admis, et les k-means sont une description (accord avec les zones 0,047).
-4. *Audit propre au ticket 03 : la limite de dépose au stade (180 bus par heure, aucune source trouvée) a été déduite de notre propre demande.* Elle couvre la pointe d’avant-match (169,9 bus par heure) mais pas la pointe d’après-match que mesure le ticket 11 (339,8). Selon les décisions, la dépose est un contrôle affiché pour l’ensemble du plan de jour de match, pas une contrainte sur les itinéraires. Sa valeur reste à décider par une personne.
+4. *Audit propre au ticket 03 : la limite de dépose au stade (180 bus par heure, aucune source trouvée) a été déduite de notre propre demande.* Elle couvre la pointe d’avant-match (169,9 bus par heure) mais pas la pointe d’après-match que mesure le ticket 11 (339,8). Selon les décisions, la dépose est un contrôle affiché pour l’ensemble du plan de jour de match, pas une contrainte sur les itinéraires. Depuis le 12 décembre, l’entrée vaut 350 et précise que c’est un ordre de grandeur affiché, pas une limite.
 
 **Sensibilité du chiffre principal.**
 
@@ -250,11 +250,11 @@ Ce sont des premières versions versionnées. Elles ne sont pas encore intégré
 - Les coordonnées des 12 points d’ancrage sur deux sources chacune, la source pour Place Faro, et la valeur de dépose du constat bloquant 4.
 - Les 33 constats marqués « à corriger avant la remise ».
 
-**Prochaines étapes.** Exécuter les tickets 10 à 13 sur les tables réelles et donner les cinq niveaux pour chaque plafond de détour et chaque horizon ; ajouter le cas des zones industrielles à la table de sensibilité, et les seuils de 40 % et 60 % à celle de la règle des déserts ; faire relire chaque pull request par un membre de l’équipe et faire lire l’imagerie.
+**Prochaines étapes.** Évaluer les itinéraires (tickets 11 à 13) sur les tables réelles et donner les cinq niveaux pour chaque plafond de détour et chaque horizon ; ajouter le cas des zones industrielles à la table de sensibilité ; faire relire ce qui a été fusionné par un membre de l’équipe et faire lire l’imagerie.
 
 ## 8. Reproductibilité
 
-Avec Python 3.11 et `uv`. Sur `main`, `run_all.py` couvre les scripts 00 à 03 ; les scripts des sections 4 et 5 sont dans les PR brouillons #32 à #37 (branches ci-dessous) :
+Avec Python 3.11 et `uv`. Sur `main`, `run_all.py` exécute les scripts 00 à 07 (depuis le 13 décembre, à la fusion des PR #32 à #37 et #39) :
 
 ```bash
 uv sync
@@ -264,5 +264,5 @@ uv run python scripts/check_repo.py     # paramètres, fichier HCP, aucune donn�
 
 - Chaque valeur incertaine est dans `config/assumptions.yaml`, avec son rôle, son unité, sa justification et ses autres valeurs ; chaque jeu de données est dans `config/sources.yaml` avec son lien, sa licence et sa date d’extraction. Les fichiers de données ne sont pas versionnés, sauf le fichier HCP ; les scripts téléchargent ce dont ils ont besoin.
 - Chaque script vérifie ses propres tests de fusion et s’arrête avec un message clair si l’un d’eux échoue. Le script d’accès à pied s’exécute en environ 11 secondes.
-- Scripts : `00_boundaries.py`, `01_hcp_tables.py`, `02_bus_network.py`, `03_population_grid.py`, `03b_bus_network_2030.py`, `04_walk_access.py`, `05_hexagons.py`, `06_deserts.py`, `06b_deserts_map.py` ; les scripts d’itinéraires `07_routes.py` à `10_stress_test.py` sont sur leurs branches de construction.
-- Les résultats de ce rapport viennent des branches `walk-access` (PR #34), `hexagons` (PR #35), `bus-network-2030` (PR #33), `anchors` (PR #32), `deserts` (PR #36), `deserts-map` (PR #37) et `audit` (PR #31), exécutées sur les données réelles le 8 décembre 2026.
+- Scripts : `00_boundaries.py`, `01_hcp_tables.py`, `02_bus_network.py`, `03_population_grid.py`, `03b_bus_network_2030.py`, `04_walk_access.py`, `05_hexagons.py`, `06_deserts.py`, `06b_deserts_map.py`, `07_routes.py` ; les scripts de score `08_matchday_score.py` à `10_stress_test.py` sont sur leurs branches de construction.
+- Les résultats de ce rapport viennent des branches `walk-access` (PR #34), `hexagons` (PR #35), `bus-network-2030` (PR #33), `anchors` (PR #32), `deserts` (PR #36), `deserts-map` (PR #37) et `audit` (PR #31), exécutées sur les données réelles le 8 décembre 2026 et fusionnées dans `main` le 13 décembre.

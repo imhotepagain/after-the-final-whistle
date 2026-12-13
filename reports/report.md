@@ -2,7 +2,7 @@
 
 **Who in Tangier lives far from a formal bus stop, and could World Cup 2030 shuttle routes be kept as everyday lines for them?**
 
-Team vastech. Datathon Data-Territoires 2026 (HCP), theme *Urbanisation, habitat et mobilité*. Final report, 8 December 2026.
+Team vastech. Datathon Data-Territoires 2026 (HCP), theme *Urbanisation, habitat et mobilité*. Final report, 8 December 2026. References to the repository updated on 13 December 2026, when its pull requests were merged; no number or figure is changed.
 
 Repository: github.com/imhotepagain/after-the-final-whistle
 
@@ -48,7 +48,7 @@ The 24 mapped stops attached to no line are not counted. The 2030 table is the c
 
 ![The 2030 bus network](figures/bus_network_2030.png)
 
-*Figure 1. The 2030 network used for walking times: today's mapped lines, line 19 as drawn from the 2018-2019 study, and our approximation of the planned rapid-bus corridor. Source: `figures/bus_network_2030.png`, branch `bus-network-2030` (ticket 19, draft PR #33), script `scripts/03b_bus_network_2030.py`.*
+*Figure 1. The 2030 network used for walking times: today's mapped lines, line 19 as drawn from the 2018-2019 study, and our approximation of the planned rapid-bus corridor. Source: `figures/bus_network_2030.png`, on `main` (ticket 19, PR #33), script `scripts/03b_bus_network_2030.py`.*
 
 ## 3. Method
 
@@ -120,7 +120,7 @@ All figures in this section are on the 2030 stop table unless the row says other
 | Beyond 5 minutes | 458,949 (32.9%) | 478,419 (34.3%) |
 | Beyond 15 minutes | 21,481 (1.5%) | 43,692 (3.1%) |
 
-*Source: `access_sensitivity.csv` and `access_by_zone.csv` (ticket 06, script `scripts/04_walk_access.py`, branch `walk-access`, draft PR #34).*
+*Source: `access_sensitivity.csv` and `access_by_zone.csv` (ticket 06, script `scripts/04_walk_access.py`, PR #34, on `main`).*
 
 Within 10 minutes plus beyond 10 minutes equals HCP's population in every zone. The second population pattern is a deliberately pessimistic pattern, not a maximum: other even spreads give higher counts (214,548 if industrial cells are kept, auditor's count). It shows how much the answer rests on where GHS-POP places people inside each zone.
 
@@ -149,7 +149,7 @@ Read with care:
 
 ![Walking access on the 2030 stop table](figures/walk_access.png)
 
-*Figure 3. Walking time from each 100 m cell to the nearest stop on the 2030 stop table (today's mapped stops + line 19 as drawn + planned rapid-bus stations). Left: all stops. Middle, labelled "urban": without stops served only by regional or industrial lines. Right: share of each zone's residents beyond 10 minutes. The right panel shows the main case only; the order of zones changes with the method (section 4). Source: `figures/walk_access.png`, branch `walk-access` (ticket 06, draft PR #34).*
+*Figure 3. Walking time from each 100 m cell to the nearest stop on the 2030 stop table (today's mapped stops + line 19 as drawn + planned rapid-bus stations). Left: all stops. Middle, labelled "urban": without stops served only by regional or industrial lines. Right: share of each zone's residents beyond 10 minutes. The right panel shows the main case only; the order of zones changes with the method (section 4). Source: `figures/walk_access.png` (ticket 06, PR #34, on `main`).*
 
 ## 5. Results: transport deserts
 
@@ -166,7 +166,7 @@ Under the written rule, 135 hexagons are far. Seven groups pass the 1,000-reside
 | D7 | Médina | 1 | 1,276 | 1,276 |
 | **All 7** | | **42** | **36,046** | **30,905** |
 
-*Source: `desert_centres.parquet` and `cluster_diagnostics.csv` (ticket 08, script `scripts/06_deserts.py`, branch `deserts`, draft PR #36). Zones as given in that table.*
+*Source: `desert_centres.parquet` and `cluster_diagnostics.csv` (ticket 08, script `scripts/06_deserts.py`, PR #36, on `main`). Zones as given in that table.*
 
 Three of the seven groups and 23,831 of the 36,046 residents are in Gueznaia. With Gueznaia's hexagons never counted as far, 4 groups remain, holding 12,215 residents, of whom 10,664 are beyond 10 minutes: 14.2% of all residents beyond 10 minutes, or 21.1% of those who live outside Gueznaia's hexagons. Médina has 23,581 residents beyond 10 minutes, but only 2,623 of them are in a desert group.
 
@@ -182,7 +182,7 @@ Three of the seven groups and 23,831 of the 36,046 residents are in Gueznaia. Wi
 
 *Source: `cluster_diagnostics.csv` (ticket 08).*
 
-With all stops and the 50% line, the share stays between 30.6% and 45.5% across the thresholds and floors we ran. It is not stable under the other choices. The 50% line was fixed before any result and is the one setting with no alternative in our tables: an auditor's re-run gives 58.7% at a 40% line (8 groups, 63,957 residents, 43,980 beyond 10 minutes) and 40.2% at a 60% line. Two hexagons in Médina with 45% of their residents beyond 10 minutes (10,333 such residents) fall just under the line. Without stops served only by regional or industrial lines the share is 52.2% to 58.4% at 10 minutes and 64.8% to 72.5% at 15 minutes, because Gueznaia (180 to 68 stops) and Laaouama (93 to 30) then lose most of their stops and Al Bahraoyine 20 of its 47.
+With all stops and the 50% line, the share stays between 30.6% and 45.5% across the thresholds and floors we ran. It is not stable under the other choices. The 50% line was fixed before any result; the other lines, in our tables since 12 December, give 58.7% at a 40% line (8 groups, 63,957 residents, 43,980 beyond 10 minutes) and 40.2% at a 60% line. Two hexagons in Médina with 45% of their residents beyond 10 minutes (10,333 such residents) fall just under the line. Without stops served only by regional or industrial lines the share is 52.2% to 58.4% at 10 minutes and 64.8% to 72.5% at 15 minutes, because Gueznaia (180 to 68 stops) and Laaouama (93 to 30) then lose most of their stops and Al Bahraoyine 20 of its 47.
 
 The desert groups are thinly populated outskirts (1,164 residents per km² on average), not dense districts. Half of the desert residents beyond 10 minutes (15,573 of 30,905) are between 10 and 15 minutes from a stop.
 
@@ -190,33 +190,33 @@ The desert groups are thinly populated outskirts (1,164 residents per km² on av
 
 ![Desert groups and neighbourhood types](figures/deserts_map.png)
 
-*Figure 4. Desert groups D1 to D7 under the written rule (hatched), over the four k-means neighbourhood types (colours, a description only). Numbers 1 to 5 are the hexagons chosen for an imagery check. The figure's legend says 'checked'; the check has not been done yet (section 7). Lines and stops drawn are today's network; the rule uses the 2030 stops. Source: `figures/deserts_map.png`, branch `deserts-map` (ticket 09, script `scripts/06b_deserts_map.py`, draft PR #37), still under review.*
+*Figure 4. Desert groups D1 to D7 under the written rule (hatched), over the four k-means neighbourhood types (colours, a description only). Numbers 1 to 5 are the hexagons chosen for an imagery check. The figure's legend says 'checked'; the check has not been done yet (section 7). Lines and stops drawn are today's network; the rule uses the 2030 stops. Source: `figures/deserts_map.png` (ticket 09, script `scripts/06b_deserts_map.py`, PR #37, on `main`, where the legend was corrected on 12 December).*
 
 ## 6. Routes
 
-The route settings of section 3.5 were fixed in `config/assumptions.yaml` (commit `db19d36`, branch `route-settings`) before any route was scored: every cap, range and judgement value, with its basis, and the value of each used for headline sentences.
+The route settings of section 3.5 were fixed in `config/assumptions.yaml` (8 December, commit `db19d36`; on `main` as `63a2195`) before any route was scored: every cap, range and judgement value, with its basis, and the value of each used for headline sentences.
 
 <!-- ROUTES-RESULTS -->
 
 The route method is specified and audited but was not run on Tangier before the deadline. What exists:
 
-- the route generator (ticket 10, `scripts/07_routes.py`, branch `build/t10-r2`): allowed ends, candidate lines of five types, their paths and stops;
+- the route generator (ticket 10, `scripts/07_routes.py`, PR #39, on `main`): allowed ends, candidate lines of five types, their paths and stops; run on the real tables on 9 December, after the hand-in, it gives 5,884 candidate lines, none of them scored;
 - the match-day score (ticket 11, `scripts/08_matchday_score.py`, branch `build/t11`): fans' minutes, buses and stadium load for each shuttle candidate;
 - the daily score (ticket 12, `scripts/09_daily_score.py`, branch `build/t12-r2`): residents' minutes saved and the uptake measured on today's lines;
 - the evaluation (ticket 13, `scripts/10_stress_test.py`, branch `build/t13-r2`): the integer programme with the five levels above.
 
-These are committed first versions. They are not yet integrated with each other, run on the real tables, or reviewed. We therefore give no route result, no chosen route and no net minutes. The diagnosis does not depend on them. Two of its results bear on the route question: the 2030 additions bring few new residents near a stop, and the desert groups hold under half of the residents far from a stop, so, under the rule as fixed, routes aimed at the desert groups would pass near under half of them.
+The three scoring scripts are committed first versions. They are not yet integrated with each other, run on the real tables, or reviewed. We therefore give no route result, no chosen route and no net minutes. The diagnosis does not depend on them. Two of its results bear on the route question: the 2030 additions bring few new residents near a stop, and the desert groups hold under half of the residents far from a stop, so, under the rule as fixed, routes aimed at the desert groups would pass near under half of them.
 
 ## 7. Limits and next steps
 
-**How the method was checked.** An audit of the method (draft PR #31, `docs/audit.md`) gave 40 findings: 3 blocking, 33 to fix before submission, 4 to state as a limit. Most findings concerned choices that leaned toward our hypothesis. Each ticket run on real data then had its own bias audit. The audits were done by AI agents; the same assistant helped write earlier parts of the repository, so they are not fully independent. The pull requests of tickets 03, 06, 07 and 19 are open and not yet reviewed by a teammate.
+**How the method was checked.** An audit of the method (PR #31, `docs/audit.md`) gave 40 findings: 3 blocking, 33 to fix before submission, 4 to state as a limit. Most findings concerned choices that leaned toward our hypothesis. Each ticket run on real data then had its own bias audit. The audits were done by AI agents; the same assistant helped write earlier parts of the repository, so they are not fully independent. The pull requests of tickets 03, 06 to 10 and 19 and of the audit were merged on 13 December without a teammate's review.
 
 **Blocking findings and where they stand.**
 
 1. *The programme was not fully specified for the direct route* (one variable for both the shuttle and its everyday line; criterion 6 could remove a direct route that saves nothing). Fixed in the rulings: x and z are separate, the usual approach is always feasible and scores 0, and no direct route is ever removed. Not yet run on Tangier.
 2. *The detour was credited with the everyday line's minutes, and Run B could not contain that line.* Fixed in the rulings: the row "direct shuttles plus the same lines" is added, and Run B includes Run A's lines run separately. Not yet run on Tangier.
 3. *The desert clusters mostly redrew the zones and fixed the number of deserts in advance.* Fixed: deserts follow the written rule of section 3.4, zero is allowed, and k-means is a description (agreement with zones 0.047).
-4. *Ticket 03's own audit: the stadium drop-off limit (180 buses an hour, no source found) was worked back from our own demand.* It covers the pre-match peak (169.9 buses an hour) but not the post-match peak that ticket 11 measures (339.8). Under the rulings drop-off is a check printed for the whole match-day plan, not a constraint on routes. Its value is still to be decided by a person.
+4. *Ticket 03's own audit: the stadium drop-off limit (180 buses an hour, no source found) was worked back from our own demand.* It covers the pre-match peak (169.9 buses an hour) but not the post-match peak that ticket 11 measures (339.8). Under the rulings drop-off is a check printed for the whole match-day plan, not a constraint on routes. Since 12 December the entry holds 350 and says it is a size we report, not a limit.
 
 **Sensitivity of the headline.**
 
@@ -250,11 +250,11 @@ These are committed first versions. They are not yet integrated with each other,
 - The coordinates of the 12 anchor points on two sources each, the source for Place Faro, and the drop-off value of blocking finding 4.
 - The 33 findings marked "fix before submission".
 
-**Next steps.** Run tickets 10 to 13 on the real tables and report the five levels for each detour cap and horizon; add the industrial-land case to the sensitivity table and the 40% and 60% lines to the desert rule's; have a teammate review each pull request and read the imagery.
+**Next steps.** Score the routes (tickets 11 to 13) on the real tables and report the five levels for each detour cap and horizon; add the industrial-land case to the sensitivity table; have a teammate review what was merged and read the imagery.
 
 ## 8. Reproducibility
 
-With Python 3.11 and `uv`. On `main`, `run_all.py` covers scripts 00 to 03; the scripts behind sections 4 and 5 are in draft PRs #32 to #37 (branches below):
+With Python 3.11 and `uv`. On `main`, `run_all.py` runs scripts 00 to 07 (since 13 December, when PRs #32 to #37 and #39 were merged):
 
 ```bash
 uv sync
@@ -264,5 +264,5 @@ uv run python scripts/check_repo.py     # settings, HCP file, no stray data
 
 - Every uncertain value is in `config/assumptions.yaml`, with its role, unit, basis and other values; every dataset is in `config/sources.yaml` with its link, licence and date pulled. Data files are not committed, except the HCP file; the scripts download what they need.
 - Each script checks its own merge tests and stops with a clear message if one fails. The walking-access script runs in about 11 seconds.
-- Scripts: `00_boundaries.py`, `01_hcp_tables.py`, `02_bus_network.py`, `03_population_grid.py`, `03b_bus_network_2030.py`, `04_walk_access.py`, `05_hexagons.py`, `06_deserts.py`, `06b_deserts_map.py`; the route scripts `07_routes.py` to `10_stress_test.py` are on their build branches.
-- The results in this report come from the branches `walk-access` (PR #34), `hexagons` (PR #35), `bus-network-2030` (PR #33), `anchors` (PR #32), `deserts` (PR #36), `deserts-map` (PR #37) and `audit` (PR #31), run on the real data on 8 December 2026.
+- Scripts: `00_boundaries.py`, `01_hcp_tables.py`, `02_bus_network.py`, `03_population_grid.py`, `03b_bus_network_2030.py`, `04_walk_access.py`, `05_hexagons.py`, `06_deserts.py`, `06b_deserts_map.py`, `07_routes.py`; the scoring scripts `08_matchday_score.py` to `10_stress_test.py` are on their build branches.
+- The results in this report come from the branches `walk-access` (PR #34), `hexagons` (PR #35), `bus-network-2030` (PR #33), `anchors` (PR #32), `deserts` (PR #36), `deserts-map` (PR #37) and `audit` (PR #31), run on the real data on 8 December 2026 and merged into `main` on 13 December.

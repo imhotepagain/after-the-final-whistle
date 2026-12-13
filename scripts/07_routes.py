@@ -769,6 +769,18 @@ def uses_street_twice(legs):
     return len(seq) != len(set(seq))
 
 
+IN_DROPS = {}  # n_hex -> [(type, repeated metres, streets)] dropped for the way in (step 10)
+
+
+def twice_in(legs, kind, n_hex):
+    """True when these way-in legs drive a street piece twice in the same direction; the
+    candidate is then dropped, and counted so that the number can be printed."""
+    if not uses_street_twice(legs):
+        return False
+    IN_DROPS[n_hex].append((kind, repeated_metres(legs), tuple(edges_sequence(legs))))
+    return True
+
+
 def repeated_metres(legs):
     """Metres of street driven again in the same direction along these legs."""
     seen, metres = set(), 0.0
@@ -792,6 +804,7 @@ def generate(n_hex):
     direct = {}
     STEP6[n_hex] = tally = [0, 0]
     FALSE_DETOURS[n_hex] = false = []
+    IN_DROPS[n_hex] = []
     # ----- shuttles (and their everyday lines)
     for key in PICKUPS:
         pn = end_node(f"anc_{key}")
@@ -820,7 +833,7 @@ def generate(n_hex):
             if not c:
                 base.out_legs = [leg(stadium, pn)]
             for v in with_variants(base, tally) if c else [base]:
-                if uses_street_twice(v.legs):
+                if twice_in(v.legs, "shuttle", n_hex):
                     continue
                 # ruling 8: a detour whose way in drives exactly the direct route's streets is the
                 # direct route under a via label. It stays in the list only so that the everyday
@@ -931,7 +944,7 @@ def generate(n_hex):
                     if sum(x.minutes for x in lgs) > direct_ab + CAP_MIN + EPS:
                         fate(sig, "over the generation cap")
                         continue
-                if uses_street_twice(lgs):
+                if twice_in(lgs, "everyday", n_hex):
                     fate(sig, "drives a street piece twice (step 10)")
                     continue
                 out = legs_for(end_node(b_id), vn[::-1], end_node(a_id))
@@ -962,7 +975,7 @@ def generate(n_hex):
             for c in improved_chains(an, bn, Vd, lim, MAX_VIA):
                 vn = [int(Vd["node"].iloc[i]) for i in c]
                 lgs = legs_for(an, vn, bn)
-                if lgs is None or uses_street_twice(lgs) or bn in vn or an in vn:
+                if lgs is None or twice_in(lgs, "separate", n_hex) or bn in vn or an in vn:
                     continue
                 out = legs_for(bn, vn[::-1], an)
                 cands.append(Cand("separate", a_id, b_id, lgs, vias_ids(Vd, c), out_legs=out))
@@ -1010,7 +1023,7 @@ def generate(n_hex):
             for c in improved_chains(xn, bn, V, CAP_MIN, MAX_VIA):
                 vn = [int(vn_all[i]) for i in c]
                 lgs = legs_for(xn, vn, bn)
-                if lgs is None or uses_street_twice(lgs) or bn in vn or xn in vn:
+                if lgs is None or twice_in(lgs, "extension", n_hex) or bn in vn or xn in vn:
                     continue
                 out = legs_for(bn, vn[::-1], xn)
                 cnd = Cand("extension", ta, b_id, lgs, vias_ids(V, c), existing=li, out_legs=out)
@@ -1064,7 +1077,12 @@ def generate(n_hex):
             for row, a, b in zip(ch[ok], i_in[ok], i_out[ok], strict=True):
                 vn = [int(vn_all[i]) for i in row]
                 lgs = legs_for(int(ns[a]), vn, int(ns[b]))
-                if lgs is None or uses_street_twice(lgs) or int(ns[a]) in vn or int(ns[b]) in vn:
+                if (
+                    lgs is None
+                    or twice_in(lgs, "reroute", n_hex)
+                    or int(ns[a]) in vn
+                    or int(ns[b]) in vn
+                ):
                     continue
                 out = legs_for(int(ns[b]), vn[::-1], int(ns[a]))
                 cnd = Cand("reroute", ta, tb, lgs, vias_ids(V, row), existing=li, out_legs=out)
@@ -1400,16 +1418,33 @@ def run(n_hex):
     )
     for key, vids, pat, why in fl:
         print(f"      {key} via {list(vids)} {pat}: {why}")
-    # Bias audit of 9 Dec 05:46, finding 2: these were removed without a printed count. The
-    # 200 m of ruling 9 applies to the way in only; on the way out any repeat removes the line.
-    od = pd.DataFrame(list(out_drops.values()), columns=["type", "metres"])
+
+    # Step 10 removes a candidate whose new streets drive one of their own pieces twice in the
+    # same direction, at any length, on the way in (in generate()) and on the way out (above).
+    # Neither count was printed before the review of 12 Dec. The 200 m of ruling 9 does not
+    # apply here: it covers only new streets driving again a piece of a kept line, at the join.
+    def step10(drops, candidates):
+        seen, by_type, metres = set(), {}, []
+        for kind, m, key in drops:
+            if (kind, key) not in seen:
+                seen.add((kind, key))
+                by_type[kind] = by_type.get(kind, 0) + 1
+                metres.append(m)
+        metres = np.array(metres)
+        return (
+            f"{candidates} candidates, {len(metres)} distinct paths {by_type}; "
+            f"{int((metres <= END_SNAP_M).sum())} of them repeat {END_SNAP_M:g} m or less, "
+            f"{int((metres <= 25).sum())} repeat 25 m or less"
+        )
+
     say(
-        f"   step 10 on the way out: {sum(n_out_drops.values())} candidates {n_out_drops} are "
-        f"not kept because their way out drives a street piece twice in the same direction; "
-        f"{len(od)} distinct paths {od['type'].value_counts().to_dict() if len(od) else {}}; "
-        f"{int((od['metres'] <= END_SNAP_M).sum()) if len(od) else 0} of them repeat "
-        f"{END_SNAP_M:g} m or less, {int((od['metres'] <= 50).sum()) if len(od) else 0} repeat "
-        "50 m or less. The bound of ruling 9 is applied to the way in only."
+        "   step 10, candidates removed because their new streets drive a piece of street twice "
+        "in the same direction (at any length):"
+    )
+    print(f"      on the way in:  {step10(IN_DROPS[n_hex], len(IN_DROPS[n_hex]))}")
+    print(
+        "      on the way out: "
+        + step10([(t, m, k) for k, (t, m) in out_drops.items()], sum(n_out_drops.values()))
     )
     if FATE["on"]:
         FATE["on"], FATE["done"] = False, True

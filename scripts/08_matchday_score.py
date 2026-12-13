@@ -507,9 +507,12 @@ print(f"[ok] by hand = script: largest gap {worst_overall:.6f}% (limit {TOLERANC
 # 2. Buses needed rises with the shuttle share and falls when bus capacity rises.
 others = [k for k in KEY if k != "shuttle_share"]
 ordered = scores.sort_values(["route_id"] + others + ["shuttle_share"])
+smallest_step = {}
 for column in ["buses_pre_match", "buses_post_match"]:
     steps = ordered.groupby(["route_id"] + others)[column].diff().dropna()
+    need(len(steps) > 0, f"{column}: no two shuttle shares to compare")
     need((steps > 0).all(), f"{column} does not rise with the shuttle share")
+    smallest_step[column] = steps.min()
 double = score(routes, cases, bus_capacity * 2)
 ratio = (double["buses_post_match"] / table["buses_post_match"]).to_numpy()
 need(
@@ -517,8 +520,10 @@ need(
     "buses needed do not fall when bus capacity rises",
 )
 print(
-    f"[ok] buses rise with the shuttle share ({steps.min():.2f} buses is the smallest step) and "
-    f"fall when bus capacity doubles (ratio {ratio.min():.4f} to {ratio.max():.4f})"
+    f"[ok] buses rise with the shuttle share (smallest step "
+    f"{smallest_step['buses_pre_match']:.2f} buses before the match, "
+    f"{smallest_step['buses_post_match']:.2f} after) and fall when bus capacity doubles "
+    f"(ratio {ratio.min():.4f} to {ratio.max():.4f})"
 )
 
 # 3. With an exit window shorter than the arrival window, post-match buses >= pre-match buses.
@@ -544,16 +549,23 @@ need(
     (ref_rows[zero_cols].abs() <= EPS).all().all(),
     "the direct route of a case has extra minutes or fans' minutes lost",
 )
+# The rule names come from the settings: "uniform" with no main-road speed, else
+# "main_road_<bus_speed_matchday_kmh>" (ticket 10's names), for every speed in the settings.
+speed_values = [float(v) for v in entry("bus_speed_matchday_kmh")["values"]]
+rule_names = ["uniform"] + [f"main_road_{v:g}" for v in speed_values]
+need(
+    set(rule_names) == set(DIRECT_RULE_ORDER),
+    f"the timing rules built from the settings {rule_names} are not ticket 10's direct_rule "
+    f"values {sorted(DIRECT_RULE_ORDER)}",
+)
 own_rule = np.select(
-    [
-        table["bus_speed_main_road_kmh"] == 0,
-        table["bus_speed_matchday_kmh"] == 11,
-        table["bus_speed_matchday_kmh"] == 15,
-    ],
-    ["uniform", "main_road_11", "main_road_15"],
+    [table["bus_speed_main_road_kmh"] == 0]
+    + [table["bus_speed_matchday_kmh"] == v for v in speed_values],
+    rule_names,
     default="",
 )
 own_rows = table[(table["pattern"] == "direct") & (table["direct_rule"] == own_rule)]
+need(len(own_rows) > 0, "no direct row is scored under its own timing rule: the test reads nothing")
 need(
     (own_rows[["extra_min_in", "extra_min_out", "fan_minutes_lost"]].abs() <= 1e-6).all().all(),
     "a direct row has extra minutes under its own timing rule: it is not the fastest direct row",
@@ -594,9 +606,22 @@ need(
     f"there the both_ways way back adds {ties['extra_min_out_both'].max() if len(ties) else 0:.3f}"
     f" minutes at most, its way back is the direct route's way back",
 )
+in_only_paths = routes[routes["pattern"] == "in_only"]
+unpaired = in_only_paths[
+    ~in_only_paths["path_id"].isin(routes.loc[routes["pattern"] == "both_ways", "path_id"])
+]
 print(
     f"[ok] in_only: extra_min_out is 0 in {int((in_only['pattern'] == 'in_only').sum())} rows; "
-    f"fewer fans' minutes lost than the both_ways twin in all {len(pair)} pairs"
+    f"fewer fans' minutes lost than the both_ways twin in all {len(pair)} pairs "
+    f"({pair['path_id'].nunique()} paths x {len(cases)} combinations)"
+)
+print(
+    f"     {len(unpaired)} of {len(in_only_paths)} in_only paths have no both_ways row in "
+    f"routes.parquet and are not compared: "
+    + ", ".join(
+        f"{r.route_id} ({r.path_id}{', wider set only' if r.wider_only else ''})"
+        for r in unpaired.sort_values("route_id").itertuples()
+    )
 )
 
 # 6. No value negative or empty.
@@ -629,54 +654,157 @@ print(
 
 # ---------------------------------------------------------------- 5. the whole plan, direct only
 # Not a limit of the programme: as computed here these are the same for every choice of routes.
+# Ruling 15 of 9 Dec 2026 (ticket 11 part, audit of the second run): the bus figure is printed as
+# conditional on the shuttle share and the layover, by shuttle share and exit window, next to the
+# bus-loads; buses per hour at the stadium and time to clear are printed as what they are, values
+# that follow from the settings alone.
+ref_rows = ref_rows.assign(
+    # buses after the match with a shorter layover, for the sentence on the layover only
+    buses_after_half_layover=lambda x: (
+        x["buses_post_match"] * (x["round_trip_hours"] - layover / 60) / x["round_trip_hours"]
+    ),
+    buses_after_no_layover=lambda x: (
+        x["buses_post_match"] * (x["round_trip_hours"] - 2 * layover / 60) / x["round_trip_hours"]
+    ),
+)
 direct_set = ref_rows.groupby("case_id").agg(
+    fans=("fans_on_route", "sum"),
     buses_after=("buses_post_match", "sum"),
     buses_before=("buses_pre_match", "sum"),
     buses_per_hour=("stadium_buses_per_hour", "sum"),
     clearance=("clearance_minutes", "max"),
+    clearance_low=("clearance_minutes", "min"),
+    buses_after_half_layover=("buses_after_half_layover", "sum"),
+    buses_after_no_layover=("buses_after_no_layover", "sum"),
 )
 direct_set = cases.merge(direct_set, left_on="case_id", right_index=True)
+direct_set["bus_loads"] = direct_set["fans"] / bus_capacity
+need(
+    np.allclose(direct_set["clearance"], direct_set["postmatch_exit_minutes"])
+    and np.allclose(direct_set["clearance_low"], direct_set["postmatch_exit_minutes"]),
+    "time to clear is not the exit window for every direct route",
+)
+# The bus columns do not depend on matches_in_tangier: one bus case per other combination.
+bus_key = [k for k in KEY if k != "matches_in_tangier"]
+bus_columns = ["buses_after", "buses_before", "buses_per_hour", "bus_loads"]
+spread = direct_set.groupby(bus_key)[bus_columns].agg(lambda s: s.max() - s.min())
+need((spread.abs() <= 1e-9).all().all(), "the buses of the direct shuttles change with the matches")
+bus_cases = direct_set.drop_duplicates(bus_key).reset_index(drop=True)
 print("\nWHOLE MATCH-DAY PLAN, every shuttle on its direct route (a check, not a limit)")
 print(
-    f"  stadium_dropoff_buses_per_hour = {dropoff_per_hour:g}, fleet_available_matchday = "
-    f"{fleet_matchday:g}, max_clearance_minutes = {max_clearance:g}"
+    f"  {len(bus_cases)} distinct bus cases: matches_in_tangier changes no bus figure, so each "
+    f"of the {len(direct_set)} combinations repeats one of them "
+    f"{len(direct_set) // len(bus_cases)} times."
 )
 print(
-    f"  across the {len(direct_set)} combinations: buses needed after the match "
-    f"{direct_set['buses_after'].min():,.0f} to {direct_set['buses_after'].max():,.0f}; "
-    f"buses per hour at the stadium {direct_set['buses_per_hour'].min():,.1f} to "
-    f"{direct_set['buses_per_hour'].max():,.1f}; time to clear "
-    f"{direct_set['clearance'].min():.0f} to {direct_set['clearance'].max():.0f} min"
+    f"  Buses needed after the match by the ticket's formula (peak flow x round trip / bus "
+    f"capacity), next to the bus-loads (fans / bus capacity of {bus_capacity:g}); "
+    f"fleet_available_matchday = {fleet_matchday:g} (bought in 2025; how many are free on a "
+    f"match day is not known):"
 )
-over_fleet = (direct_set["buses_after"] > fleet_matchday).mean() * 100
-over_dropoff = (direct_set["buses_per_hour"] > dropoff_per_hour).mean() * 100
+per_window = bus_cases.groupby(["shuttle_share", "postmatch_exit_minutes"])
 print(
-    f"  {over_fleet:.0f}% of the combinations need more than {fleet_matchday:g} buses after the "
-    f"match for the direct shuttles alone; {over_dropoff:.0f}% need more than "
-    f"{dropoff_per_hour:g} buses an hour at the stadium"
+    f"    {'shuttle share':>13s}  {'exit (min)':>10s}  {'bus-loads':>9s}  {'buses min':>9s}  "
+    f"{'buses max':>9s}  {'above ' + format(fleet_matchday, 'g'):>9s}  {'above the loads':>15s}"
 )
+for (share, exit_minutes), part in per_window:
+    loads = part["bus_loads"]
+    need(np.allclose(loads, loads.iloc[0]), "the bus-loads differ within one shuttle share")
+    print(
+        f"    {share:>13g}  {exit_minutes:>10g}  {loads.iloc[0]:>9.1f}  "
+        f"{part['buses_after'].min():>9.1f}  {part['buses_after'].max():>9.1f}  "
+        f"{int((part['buses_after'] > fleet_matchday).sum()):>4d} of {len(part):<2d}  "
+        f"{int((part['buses_after'] > loads + 1e-9).sum()):>7d} of {len(part):<2d}"
+    )
+over_loads = bus_cases[bus_cases["buses_after"] > bus_cases["bus_loads"] + 1e-9]
+print(
+    f"  The formula gives more buses than there are bus-loads in {len(over_loads)} of "
+    f"{len(bus_cases)} bus cases"
+    + (
+        f" (largest: {over_loads['buses_after'].max():,.1f} buses for "
+        f"{over_loads.loc[over_loads['buses_after'].idxmax(), 'bus_loads']:,.1f} loads)"
+        if len(over_loads)
+        else ""
+    )
+    + ". Where a round trip is longer than the exit window, the formula counts more buses than "
+    f"there are bus-loads; the real need is then one bus per load, "
+    f"{bus_cases['bus_loads'].min():,.0f} to {bus_cases['bus_loads'].max():,.0f} depending on "
+    f"the shuttle share. The column buses_post_match stays as the ticket defines it."
+)
+before_rate = direct_set["fans"] / arrival_hours / bus_capacity
+after_rate = direct_set["fans"] / (direct_set["postmatch_exit_minutes"] / 60) / bus_capacity
+need(
+    np.allclose(direct_set["buses_per_hour"], np.maximum(before_rate, after_rate)),
+    "buses per hour at the stadium do not follow from the settings alone",
+)
+print(
+    f"  Buses per hour at the stadium follow from the settings alone (seats x share filled x "
+    f"shuttle share / window / {bus_capacity:g}) and are the same for every choice of routes: "
+    f"{after_rate.min():,.0f} to {after_rate.max():,.0f} after the match, "
+    f"{before_rate.min():,.0f} to {before_rate.max():,.0f} before. We found no published figure "
+    f"for what the stadium can handle. The {dropoff_per_hour:g} in our settings "
+    f"(stadium_dropoff_buses_per_hour) is our own number, worked back from our own largest "
+    f"scenario, so it tests nothing here."
+)
+print(
+    f"  Time to clear equals the exit window by construction "
+    f"({' or '.join(f'{v:g}' for v in sorted(direct_set['postmatch_exit_minutes'].unique()))} "
+    f"minutes) for every route, so comparing it with max_clearance_minutes = "
+    f"{max_clearance:g} tests nothing."
+)
+
 headline = entry("headline_case")["values"][0]
-head = direct_set
-for name in KEY[:4]:
+main_exit = float(entry("postmatch_exit_minutes")["values"][0])
+head_share = float(headline["shuttle_share"])
+head = bus_cases
+for name in bus_key[:4]:
     head = head[
         head[name] == (float(headline[name] or 0) if name != "origin_split" else headline[name])
     ]
-head = head[head["matches_in_tangier"] == entry("matches_in_tangier")["values"][0]]
 need(len(head) > 0, "the headline case was not found among the combinations")
-main_exit = float(entry("postmatch_exit_minutes")["values"][0])
+head = head.sort_values("postmatch_exit_minutes", ascending=False)
 print(
-    f"  headline case ({', '.join(f'{k} {headline[k]}' for k in KEY[:4])}, "
-    f"matches {entry('matches_in_tangier')['values'][0]}), by exit window "
-    f"({main_exit:g} min is the headline, the others are reported beside it):"
+    f"  Headline case ({', '.join(f'{k} {headline[k]}' for k in bus_key[:4])}), by exit window "
+    f"({main_exit:g} min is the headline case, the others are reported beside it):"
 )
-for _, r in head.sort_values("postmatch_exit_minutes", ascending=False).iterrows():
-    verdict = "more" if r["buses_after"] > fleet_matchday else "fewer"
+for _, r in head.iterrows():
     label = " (headline)" if r["postmatch_exit_minutes"] == main_exit else ""
     print(
         f"    exit {r['postmatch_exit_minutes']:g} min{label}: {r['buses_after']:,.1f} buses after "
-        f"the match ({verdict} than {fleet_matchday:g}), {r['buses_before']:,.1f} before, "
-        f"{r['buses_per_hour']:,.1f} buses/hour at the stadium, clearance {r['clearance']:.0f} min"
+        f"the match for {r['bus_loads']:,.1f} bus-loads, {r['buses_before']:,.1f} before"
     )
+h_main = head[head["postmatch_exit_minutes"] == main_exit].iloc[0]
+h_others = head[head["postmatch_exit_minutes"] != main_exit]
+comparison = "more" if h_main["buses_after"] > fleet_matchday else "fewer"
+other_shares = []
+for share in sorted(bus_cases["shuttle_share"].unique(), reverse=True):
+    if share == head_share:
+        continue
+    part = bus_cases[
+        (bus_cases["shuttle_share"] == share) & (bus_cases["postmatch_exit_minutes"] == main_exit)
+    ]
+    other_shares.append(
+        f"at {share:.0%} {part['buses_after'].min():,.0f} to {part['buses_after'].max():,.0f}"
+    )
+print("\nHEADLINE (conditional on two settings without a source, never a fact):")
+print(
+    f"  If {head_share:.0%} of a sold-out stadium ({h_main['fans']:,.0f} fans) leaves by shuttle "
+    f"over {main_exit:g} minutes, the direct shuttles alone need about "
+    f"{h_main['buses_after']:,.0f} buses after the match in the headline case, {comparison} than "
+    f"the {fleet_matchday:g} buses bought in 2025"
+    + "".join(
+        f"; over {r['postmatch_exit_minutes']:g} minutes they need about "
+        f"{r['buses_after']:,.0f} ({r['bus_loads']:,.0f} bus-loads)"
+        for _, r in h_others.iterrows()
+    )
+    + f". Over {main_exit:g} minutes, with the other shares, they need "
+    + " and ".join(other_shares)
+    + " buses depending on bus speed and where fans start. These figures include a "
+    f"{layover:g}-minute wait at each end of every run, which is our own choice: with "
+    f"{layover / 2:g} minutes the {h_main['buses_after']:,.0f} becomes "
+    f"{h_main['buses_after_half_layover']:,.0f}, with none "
+    f"{h_main['buses_after_no_layover']:,.0f}. No figure exists for the shuttle share."
+)
 
 # ---------------------------------------------------------------- 6. write
 PROCESSED.mkdir(parents=True, exist_ok=True)

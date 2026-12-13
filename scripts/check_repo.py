@@ -9,7 +9,7 @@ request; you can run it yourself with:
 import csv
 import subprocess
 
-from common import RAW, ROOT, assumption_names, assumption_sets, load_config
+from common import RAW, ROOT, assumption_names, load_config
 
 # Residents of the 7 zones in HCP's 2024 census. Change it only if the study area changes.
 EXPECTED_POPULATION = 1_395_900
@@ -54,13 +54,22 @@ for name, entry in assumptions.items():
     if role not in ("order", "scale", "fixed"):
         problems.append(f"config/assumptions.yaml: '{name}' role must be order, scale or fixed")
     elif (role == "fixed") != (len(values) == 1):
-        problems.append(f"config/assumptions.yaml: '{name}' is '{role}' but has {len(values)} value(s)")
+        problems.append(
+            f"config/assumptions.yaml: '{name}' is '{role}' but has {len(values)} value(s)"
+        )
 for split in assumptions["origin_split"]["values"]:
     shares = [share for key, share in split.items() if key != "name"]
     if abs(sum(shares) - 1) > 0.001:
-        problems.append(f"config/assumptions.yaml: origin split '{split['name']}' adds up to {sum(shares)}")
-if max(assumptions["detour_limit_minutes"]["values"]) > assumptions["detour_generate_minutes"]["values"][0]:
-    problems.append("config/assumptions.yaml: detour_limit_minutes goes beyond detour_generate_minutes")
+        problems.append(
+            f"config/assumptions.yaml: origin split '{split['name']}' adds up to {sum(shares)}"
+        )
+if (
+    max(assumptions["detour_limit_minutes"]["values"])
+    > assumptions["detour_generate_minutes"]["values"][0]
+):
+    problems.append(
+        "config/assumptions.yaml: detour_limit_minutes goes beyond detour_generate_minutes"
+    )
 
 
 def count(role):
@@ -70,9 +79,21 @@ def count(role):
     return total
 
 
-n_order, n_scale, n_sets = count("order"), count("scale"), len(assumption_sets())
-if not 100 <= n_sets <= 2000:
-    problems.append(f"config/assumptions.yaml: {n_sets} combinations; keep it between 100 and 2,000")
+# No script loops over every combination any more: each one names the entries it reads
+# (common.assumption_sets(only=[...])), so the size of the full grid is not a limit.
+n_order, n_scale = count("order"), count("scale")
+headline = assumptions.get("headline_case", {}).get("values", [{}])[0]
+for name, value in headline.items():
+    if name not in assumptions:
+        problems.append(
+            f"config/assumptions.yaml: headline_case names '{name}', which is not an entry"
+        )
+        continue
+    allowed = [v.get("name") if isinstance(v, dict) else v for v in assumptions[name]["values"]]
+    if value not in allowed:
+        problems.append(
+            f"config/assumptions.yaml: headline_case gives {name} = {value}, not one of {allowed}"
+        )
 
 # 3. The committed HCP file still has every zone and the right total.
 with open(RAW / "hcp" / "rgph2024_zones.csv", encoding="utf-8", newline="") as f:
@@ -101,12 +122,18 @@ tracked = subprocess.run(
 for path in tracked:
     size_kb = (ROOT / path).stat().st_size / 1000 if (ROOT / path).exists() else 0
     if size_kb > MAX_FILE_KB:
-        problems.append(f"{path} is {size_kb:,.0f} KB; files over {MAX_FILE_KB} KB are not committed")
+        problems.append(
+            f"{path} is {size_kb:,.0f} KB; files over {MAX_FILE_KB} KB are not committed"
+        )
     if path.startswith("data/") and path not in DATA_FILES_ALLOWED:
         problems.append(f"{path} is a data file; data is never committed (docs/team-rules.md)")
 
 if problems:
     raise SystemExit("Repo checks failed:\n- " + "\n- ".join(problems))
-print(f"Repo checks passed: {len(zones)} zones, {EXPECTED_POPULATION:,} residents, {len(tracked)} files.")
-print(f"Assumptions: {len(assumptions)}. Can change the order of routes: {assumption_names('order')}")
-print(f"Robustness cases: {n_order}. Each is run at {n_scale} scale settings: {n_sets:,} runs in all.")
+print(
+    f"Repo checks passed: {len(zones)} zones, {EXPECTED_POPULATION:,} residents, {len(tracked)} files."
+)
+print(
+    f"Assumptions: {len(assumptions)}. Can change the order of routes: {assumption_names('order')}"
+)
+print(f"Combinations of the 'order' entries: {n_order:,}; of the 'scale' entries: {n_scale:,}.")

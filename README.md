@@ -70,7 +70,7 @@ uv run python scripts/check_repo.py       # settings, HCP file, no stray data (a
 | `07_routes.py` | Candidate shuttle routes through the deserts | A |
 | `08_matchday_score.py` | Buses needed and fan travel time per route | A |
 | `09_daily_score.py` | Residents each route newly puts within reach of a stop | C |
-| `10_stress_test.py` | Price and robustness of each route over the 54 assumption cases; trade-off chart | C |
+| `10_stress_test.py` | Price and robustness of each route over the stability cases; trade-off chart | C |
 | `app.py` | Dashboard: map, trade-off chart, sliders | B |
 
 Each script reads from `data/raw` or `data/processed` and writes to `data/processed` or `figures`:

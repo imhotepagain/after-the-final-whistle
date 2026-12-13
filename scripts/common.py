@@ -60,15 +60,23 @@ def assumption_names(role: str) -> list[str]:
     return [name for name, entry in load_config("assumptions").items() if entry["role"] == role]
 
 
-def assumption_sets() -> list[dict]:
-    """Every combination of the assumptions in config/assumptions.yaml.
+def assumption_sets(only: list[str] | None = None) -> list[dict]:
+    """Combinations of the assumptions in config/assumptions.yaml.
 
-    Each item is one dict, e.g. {"shuttle_share": 0.4, "walk_threshold_minutes": 7, ...}.
-    Assumptions with a single value appear in every set with that value.
-    Two sets describe the same robustness case when they agree on every "order" assumption:
-    group by assumption_names("order") to get the 54 cases.
+    assumption_sets(["shuttle_share", "origin_split"]) gives every combination of the entries
+    named, and nothing else: each item is one dict, e.g. {"shuttle_share": 0.4, ...}. A script
+    names the entries it reads, so its tables have one column per entry and stay small.
+    Every name must exist in the file.
+
+    assumption_sets() with no argument combines every entry in the file. No script should
+    loop over that: the file now holds too many multi-valued entries.
     """
     assumptions = load_config("assumptions")
-    names = list(assumptions)
+    names = list(assumptions) if only is None else list(only)
+    unknown = [name for name in names if name not in assumptions]
+    if unknown:
+        raise SystemExit(f"config/assumptions.yaml has no entry called {unknown}")
     choices = [assumptions[name]["values"] for name in names]
-    return [dict(zip(names, combination, strict=True)) for combination in itertools.product(*choices)]
+    return [
+        dict(zip(names, combination, strict=True)) for combination in itertools.product(*choices)
+    ]

@@ -68,7 +68,8 @@ uv run python scripts/check_repo.py       # settings, HCP file, no stray data (a
 | `05_hexagons.py` | One row per neighbourhood hexagon: density, growth, access, poverty index | B |
 | `06_deserts.py` | Neighbourhood types by clustering; the transport deserts | C |
 | `07_routes.py` ✅ | Every candidate line, by rule, with its ends, path and stops: shuttle rows (direct and detours) per pick-up point, everyday lines, separate lines, extensions and reroutes of today's lines; it builds candidates and never picks | A |
-| `08_matchday_score.py` ✅ | Match-day score of every shuttle row under each set of match-day assumptions: fans on the route, extra minutes per fan, fans' minutes lost, buses needed, buses per hour at the stadium | A |
+| `07b_detour_paths.py` ✅ | The fastest streets of every shuttle detour through its own via-points when main roads are timed faster, so that a detour is timed the way the direct routes already are; it adds no route and removes none | A |
+| `08_matchday_score.py` ✅ | Match-day score of every shuttle row under each set of match-day assumptions: fans on the route, extra minutes per fan, fans' minutes lost, buses needed, buses per hour at the stadium; each detour drives the fastest of the paths held through its via-points | A |
 | `09_daily_score.py` ✅ | Daily score of every line that would run after the tournament: minutes saved per square each day, jobs and services within reach, buses and bus-km to run it, minutes lost by today's passengers on a reroute; the uptake measured on today's lines | C |
 | `10_stress_test.py` ✅ | Route evaluation: net minutes per route and case; the set chosen at four levels (usual approach, Run A, direct shuttles plus lines, Run B); detours available to choose; stability over 28 cases and 8 joint cases; trade-off figure | C |
 | `11_network_effect.py` ✅ | Who gains from the changes chosen at three budgets; map of today's lines against the changes | A |

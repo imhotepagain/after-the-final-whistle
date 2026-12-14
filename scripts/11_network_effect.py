@@ -395,12 +395,42 @@ print("  figures/network_changes.png written")
 
 # ================================================================ Run A where it picks a detour
 # Among the sets of 10_stress_test.py, Run A picks a detour only in joint cases (spare buses with
-# another timing rule). The map shows the one at the low uptake, so that the conditions and the
-# numbers are those of the report. Nothing is chosen here.
+# another value). The map shows one at the low uptake, picked by a rule set here so that the case
+# is not picked by eye: the detour must drive the path of routes.parquet in that case (path_rule
+# "stored" in matchday_scores.parquet), so that the streets drawn are the streets timed and the
+# everyday lines run where the shuttle runs; then the smallest detour cap, then the shortest
+# horizon. With main roads timed faster the shuttle is timed on other streets than its lines
+# (07b_detour_paths.py), which this map could not draw. Nothing is chosen here.
+CASE_WORDS = {
+    "fleet_slack_share=0.1": "10% spare buses",
+    "bus_speed_main_road_kmh=0": "main roads not timed faster",
+    "bus_speed_matchday_kmh=15": "shuttles at 15 km/h",
+    "uptake=middle": "middle uptake",
+    "uptake=high": "high uptake",
+}
 print("Run A where it picks a detour", flush=True)
 bent = chosen[
     (chosen["run"] == "run_a") & (chosen["fans_minutes_lost"] > 0) & (chosen["uptake"] == "low")
-].sort_values(["horizon_days", "detour_cap_minutes"])
+].sort_values(["detour_cap_minutes", "horizon_days", "case_id"])  # smallest cap, then horizon
+path_rule = pd.read_parquet(
+    PROCESSED / "matchday_scores.parquet",
+    columns=["route_id", "bus_speed_matchday_kmh", "bus_speed_main_road_kmh", "path_rule"],
+).drop_duplicates()
+on_stored = set(
+    map(tuple, path_rule[path_rule["path_rule"] == "stored"].drop(columns="path_rule").to_numpy())
+)
+
+
+def drives_stored_path(row):
+    """True when every shuttle of the set drives its path of routes.parquet in the row's case."""
+    ids = [i for i in str(row["chosen_route_ids"]).split(";") if i.startswith("sh_")]
+    key = (float(row["bus_speed_matchday_kmh"]), float(row["bus_speed_main_road_kmh"]))
+    return all((i, *key) in on_stored for i in ids)
+
+
+n_bent = len(bent)
+bent = bent[bent.apply(drives_stored_path, axis=1)] if len(bent) else bent
+print(f"  {n_bent} solves pick a detour at the low uptake; {len(bent)} of them on its stored path")
 DETOUR_SENTENCE = "Run A picks no detour at the low uptake in any case of chosen_sets.csv."
 if len(bent):
     pick = bent.iloc[0]
@@ -443,11 +473,11 @@ if len(bent):
     paths.loc[[i for i in shuttle_ids if i not in detour_ids]].plot(
         ax=ax, color=INK, linewidth=1.2, linestyle=(0, (4, 2)), zorder=5
     )
-    paths.loc[replaced].plot(ax=ax, color=DETOUR_COLOUR, linewidth=1.4, linestyle=(0, (2, 2)), zorder=6)  # fmt: skip
-    paths.loc[line_ids].plot(ax=ax, color="white", linewidth=4.6, zorder=6.5)
-    paths.loc[line_ids].plot(ax=ax, color=LINE_COLOUR, linewidth=2.4, zorder=7)
-    paths.loc[detour_ids].plot(ax=ax, color="white", linewidth=5.2, zorder=7.5)
-    paths.loc[detour_ids].plot(ax=ax, color=DETOUR_COLOUR, linewidth=3.0, zorder=8)
+    paths.loc[replaced].plot(ax=ax, color=DETOUR_COLOUR, linewidth=1.6, linestyle=(0, (2, 2)), zorder=8.5)  # fmt: skip
+    # the lines run where the bent shuttle runs: wide under it, so that both can be seen
+    paths.loc[line_ids].plot(ax=ax, color="white", linewidth=8.0, zorder=6.5)
+    paths.loc[line_ids].plot(ax=ax, color=LINE_COLOUR, linewidth=6.0, zorder=7)
+    paths.loc[detour_ids].plot(ax=ax, color=DETOUR_COLOUR, linewidth=2.2, zorder=8)
     ax.plot(stadium.x, stadium.y, marker="*", markersize=16, color=INK, markeredgecolor="white",
             zorder=9)  # fmt: skip
     bx0, by0, bx1, by1 = paths.loc[shuttle_ids + line_ids + replaced].total_bounds
@@ -470,8 +500,10 @@ if len(bent):
         f"with every shuttle direct net {free['net_minutes']:,.0f}."
     )
     ax.set_title(
-        "Run A where it picks a detour (10% spare buses, main roads not timed faster, "
-        f"{pick['detour_cap_minutes']:g}-minute cap, {pick['horizon_days'] / 365:g} years, low uptake)\n"
+        "Run A where it picks a detour ("
+        + ", ".join(CASE_WORDS.get(w, w) for w in str(pick["case_id"]).split(" + "))
+        + f", {pick['detour_cap_minutes']:g}-minute cap, {pick['horizon_days'] / 365:g} years, "
+        "low uptake)\n"
         f"The bent shuttle adds {av['nearest_detour_minutes_per_fan']:.1f} minutes per fan: fans "
         f"lose {pick['fans_minutes_lost']:,.0f} person-minutes, residents save "
         f"{pick['residents_minutes_saved']:,.0f}, net {pick['net_minutes']:,.0f}\n"
@@ -483,11 +515,11 @@ if len(bent):
     )  # fmt: skip
     fig.legend(
         handles=[
-            Line2D([], [], color=DETOUR_COLOUR, linewidth=3.0, label="shuttle bent through a desert group"),
+            Line2D([], [], color=DETOUR_COLOUR, linewidth=2.2, label="shuttle bent through a desert group"),
             Line2D([], [], color=DETOUR_COLOUR, linewidth=1.4, linestyle=(0, (2, 2)),
                    label="the direct route it replaces"),
             Line2D([], [], color=INK, linewidth=1.2, linestyle=(0, (4, 2)), label="other shuttles, direct"),
-            Line2D([], [], color=LINE_COLOUR, linewidth=2.4, label="everyday lines Run A runs"),
+            Line2D([], [], color=LINE_COLOUR, linewidth=6.0, label="everyday lines Run A runs"),
             Line2D([], [], color="#8c8c8c", linewidth=0.8, label="today's bus lines"),
             *[Patch(facecolor=c, label=f"trip shorter by {t} min")
               for (_lo, c), t in zip(SAVING_STEPS, labels, strict=True)],
@@ -499,7 +531,8 @@ if len(bent):
     fig.text(
         0.01, 0.008,
         "A joint case, not the headline: in the headline case (no spare bus) no detour can be "
-        "chosen. Squares count their residents, not users. © OpenStreetMap contributors (ODbL).",
+        "chosen.\nThe line run with the shuttle left direct saves residents the same minutes. "
+        "Squares count their residents, not users. © OpenStreetMap contributors (ODbL).",
         fontsize=8, color="#444444",
     )  # fmt: skip
     fig.tight_layout(rect=(0, 0.13, 1, 1))

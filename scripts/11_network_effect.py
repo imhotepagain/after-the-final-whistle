@@ -16,6 +16,9 @@ Writes  data/processed/network_effect.csv     per budget and per threshold of mi
                                               desert groups), and residents in squares where a
                                               trip gets longer
         figures/network_changes.png           today's lines and the changes chosen at each budget
+        figures/run_a_detour.png              Run A in the joint case where it picks a detour at
+                                              the low uptake: the bent shuttle, the direct route
+                                              it replaces and the lines Run A runs
 
 Nothing is chosen or solved here: the script describes sets that 10_stress_test.py chose, at
 the headline values (low measured uptake, no growth), one year, for every value of
@@ -48,6 +51,7 @@ FORBIDDEN_WORDS = ("served", "riders", "wins", "best", "optimal", "worst")
 # colours: one blue ramp for the size of the saving, one orange for the chosen lines
 SAVING_STEPS = ((0.5, "#b6d5f8"), (1.0, "#6aabf1"), (2.0, "#2370cd"), (5.0, "#0e3d7e"))
 LINE_COLOUR, INK, DESERT_EDGE, LONGER_COLOUR = "#d9622b", "#191919", "#3d0c00", "#c2185b"
+DETOUR_COLOUR = "#6a4ce2"
 
 
 def stop(message):
@@ -388,6 +392,121 @@ fig.text(0.01, 0.008, NOTE, fontsize=8, color="#444444")
 fig.tight_layout(rect=(0, 0.1, 1, 0.9))
 fig.savefig(FIGURES / "network_changes.png", dpi=150, facecolor="white")
 print("  figures/network_changes.png written")
+
+# ================================================================ Run A where it picks a detour
+# Among the sets of 10_stress_test.py, Run A picks a detour only in joint cases (spare buses with
+# another timing rule). The map shows the one at the low uptake, so that the conditions and the
+# numbers are those of the report. Nothing is chosen here.
+print("Run A where it picks a detour", flush=True)
+bent = chosen[
+    (chosen["run"] == "run_a") & (chosen["fans_minutes_lost"] > 0) & (chosen["uptake"] == "low")
+].sort_values(["horizon_days", "detour_cap_minutes"])
+DETOUR_SENTENCE = "Run A picks no detour at the low uptake in any case of chosen_sets.csv."
+if len(bent):
+    pick = bent.iloc[0]
+    same = (chosen["case_id"] == pick["case_id"]) & (chosen["horizon_days"] == pick["horizon_days"])
+    same &= chosen["detour_cap_minutes"] == pick["detour_cap_minutes"]
+    free = chosen[same & (chosen["run"] == "direct_plus_lines")].iloc[0]
+    usual = chosen[same & (chosen["run"] == "usual_approach")].iloc[0]
+    ids = [i for i in str(pick["chosen_route_ids"]).split(";") if i]
+    shuttle_ids = [i for i in ids if routes.loc[i, "type"] == "shuttle"]
+    line_ids = [i for i in ids if routes.loc[i, "type"] != "shuttle"]
+    detour_ids = [i for i in shuttle_ids if routes.loc[i, "pattern"] != "direct"]
+    replaced = [
+        i for i in str(usual["chosen_route_ids"]).split(";")
+        if i and routes.loc[i, "pickup"] in set(routes.loc[detour_ids, "pickup"])
+    ]  # fmt: skip
+    own = pq.read_table(
+        PROCESSED / "savings_by_cell.parquet",
+        filters=[
+            ("route_id", "in", line_ids),
+            ("stop_definition", "==", pick["stop_definition"]),
+            ("bus_speed_everyday_kmh", "==", float(pick["bus_speed_everyday_kmh"])),
+            ("existing_headway_factor", "==", float(pick["existing_headway_factor"])),
+            ("destinations", "==", pick["destinations"]),
+        ],
+        columns=["route_id", "cell_id", "minutes_saved_per_trip"],
+    ).to_pandas()
+    own["minutes"] = np.minimum(own["minutes_saved_per_trip"], float(pick["saving_cap_minutes"]))
+    gain = own[own["minutes"] > 0].groupby("cell_id")["minutes"].max()
+    fig, ax = plt.subplots(figsize=(11, 7.6), dpi=150, facecolor="white")
+    zones.plot(ax=ax, facecolor="#f6f6f6", edgecolor="#c9c9c9", linewidth=0.6, zorder=1)
+    floor = SAVING_STEPS[0][0]
+    for (lo, colour), hi in zip(
+        SAVING_STEPS, [x[0] for x in SAVING_STEPS[1:]] + [np.inf], strict=True
+    ):
+        ids_step = gain.index[(gain >= max(lo, floor)) & (gain < hi) & gain.index.isin(cells.index)]
+        if len(ids_step):
+            cells.loc[ids_step].plot(ax=ax, facecolor=colour, edgecolor="none", zorder=2)
+    desert.dissolve().boundary.plot(ax=ax, color=DESERT_EDGE, linewidth=1.1, zorder=3)
+    today.plot(ax=ax, color="#8c8c8c", linewidth=0.6, zorder=4)
+    paths.loc[[i for i in shuttle_ids if i not in detour_ids]].plot(
+        ax=ax, color=INK, linewidth=1.2, linestyle=(0, (4, 2)), zorder=5
+    )
+    paths.loc[replaced].plot(ax=ax, color=DETOUR_COLOUR, linewidth=1.4, linestyle=(0, (2, 2)), zorder=6)  # fmt: skip
+    paths.loc[line_ids].plot(ax=ax, color="white", linewidth=4.6, zorder=6.5)
+    paths.loc[line_ids].plot(ax=ax, color=LINE_COLOUR, linewidth=2.4, zorder=7)
+    paths.loc[detour_ids].plot(ax=ax, color="white", linewidth=5.2, zorder=7.5)
+    paths.loc[detour_ids].plot(ax=ax, color=DETOUR_COLOUR, linewidth=3.0, zorder=8)
+    ax.plot(stadium.x, stadium.y, marker="*", markersize=16, color=INK, markeredgecolor="white",
+            zorder=9)  # fmt: skip
+    bx0, by0, bx1, by1 = paths.loc[shuttle_ids + line_ids + replaced].total_bounds
+    ax.set_xlim(bx0 - pad, bx1 + pad)
+    ax.set_ylim(by0 - pad, by1 + pad)
+    ax.set_aspect("equal")
+    ax.set_axis_off()
+    av = pd.read_csv(PROCESSED / "detour_availability.csv", encoding="utf-8")
+    av = av[(av["case_id"] == pick["case_id"]) & (av["horizon_days"] == pick["horizon_days"])
+            & (av["detour_cap_minutes"] == pick["detour_cap_minutes"])].iloc[0]  # fmt: skip
+    DETOUR_SENTENCE = (
+        f"Run A where it picks a detour at the low measured uptake ({UPTAKE:.4f}): case "
+        f"'{pick['case_id']}', {pick['detour_cap_minutes']:g}-minute cap, "
+        f"{pick['horizon_days']:g} days. The shuttle {detour_ids[0]} adds "
+        f"{av['nearest_detour_minutes_per_fan']:.1f} minutes per fan. Fans lose "
+        f"{pick['fans_minutes_lost']:,.0f} person-minutes over all matches; residents save "
+        f"{pick['residents_minutes_saved']:,.0f}; net {pick['net_minutes']:,.0f}. Buses after a "
+        f"match: {pick['buses_post_match']:.1f} against {usual['buses_post_match']:.1f} for the "
+        f"direct shuttles and {pick['fleet_available_matchday']:.0f} bought. Lines chosen freely "
+        f"with every shuttle direct net {free['net_minutes']:,.0f}."
+    )
+    ax.set_title(
+        "Run A where it picks a detour (10% spare buses, main roads not timed faster, "
+        f"{pick['detour_cap_minutes']:g}-minute cap, {pick['horizon_days'] / 365:g} years, low uptake)\n"
+        f"The bent shuttle adds {av['nearest_detour_minutes_per_fan']:.1f} minutes per fan: fans "
+        f"lose {pick['fans_minutes_lost']:,.0f} person-minutes, residents save "
+        f"{pick['residents_minutes_saved']:,.0f}, net {pick['net_minutes']:,.0f}\n"
+        f"It needs {pick['buses_post_match']:.1f} buses after a match against "
+        f"{usual['buses_post_match']:.1f} for the direct shuttles ({pick['fleet_available_matchday']:.0f} bought)\n"
+        f"The same budget with every shuttle direct and lines chosen freely nets "
+        f"{free['net_minutes']:,.0f}",
+        fontsize=9.5, color=INK, loc="left",
+    )  # fmt: skip
+    fig.legend(
+        handles=[
+            Line2D([], [], color=DETOUR_COLOUR, linewidth=3.0, label="shuttle bent through a desert group"),
+            Line2D([], [], color=DETOUR_COLOUR, linewidth=1.4, linestyle=(0, (2, 2)),
+                   label="the direct route it replaces"),
+            Line2D([], [], color=INK, linewidth=1.2, linestyle=(0, (4, 2)), label="other shuttles, direct"),
+            Line2D([], [], color=LINE_COLOUR, linewidth=2.4, label="everyday lines Run A runs"),
+            Line2D([], [], color="#8c8c8c", linewidth=0.8, label="today's bus lines"),
+            *[Patch(facecolor=c, label=f"trip shorter by {t} min")
+              for (_lo, c), t in zip(SAVING_STEPS, labels, strict=True)],
+            Patch(facecolor="none", edgecolor=DESERT_EDGE, label="desert groups"),
+            Line2D([], [], marker="*", linestyle="none", markersize=11, color=INK, label="stadium"),
+        ],
+        loc="lower center", bbox_to_anchor=(0.5, 0.03), ncol=4, frameon=False, fontsize=8,
+    )  # fmt: skip
+    fig.text(
+        0.01, 0.008,
+        "A joint case, not the headline: in the headline case (no spare bus) no detour can be "
+        "chosen. Squares count their residents, not users. © OpenStreetMap contributors (ODbL).",
+        fontsize=8, color="#444444",
+    )  # fmt: skip
+    fig.tight_layout(rect=(0, 0.13, 1, 1))
+    fig.savefig(FIGURES / "run_a_detour.png", dpi=150, facecolor="white")
+    print("  figures/run_a_detour.png written")
+print("  " + DETOUR_SENTENCE)
+sentences.append(DETOUR_SENTENCE)
 
 # ================================================================ merge tests
 print("Merge tests", flush=True)

@@ -2,7 +2,7 @@
 
 **Who in Tangier lives far from a formal bus stop, and could World Cup 2030 shuttle routes be kept as everyday lines for them?**
 
-Team vastech. Datathon Data-Territoires 2026 (HCP), theme *Urbanisation, habitat et mobilité*. Final report, 8 December 2026. References to the repository updated on 13 December 2026, when its pull requests were merged; no number or figure is changed.
+Team vastech. Datathon Data-Territoires 2026 (HCP), theme *Urbanisation, habitat et mobilité*. Final report, 8 December 2026. References to the repository updated on 13 December 2026, when its pull requests were merged; no number or figure is changed. Route results added on 14 December 2026, after the hand-in (Summary, sections 3.5, 6, 7 and 8); the diagnosis of sections 1 to 5 is unchanged.
 
 Repository: github.com/imhotepagain/after-the-final-whistle
 
@@ -14,7 +14,7 @@ We put HCP's 2024 census population of Tangier's seven zones (1,395,900 resident
 - The figure depends on choices we made, and we report each value: 98,050 (7.0%) if stops served only by regional or industrial lines are left out; 199,367 (14.3%) under a second population pattern; about 105,000 and 57,000 at walking speeds of 4 and 5 km/h.
 - Gueznaia and Médina hold about the same number of these residents (24,770 and 23,581). Gueznaia has the highest share on the main grid (27.9%), but which zone comes first changes with the method.
 - A written rule, fixed before any result, finds 7 groups of neighbouring hexagons where most residents are far from a stop. They hold 30,905 residents beyond 10 minutes (36,046 residents in all): **41.2% of all residents beyond 10 minutes, under half with our rule as fixed** (58.7% if a hexagon counted as far at 40% instead of 50%; 56.5% with the other stop definition).
-- The route method (shuttle detours scored against the direct shuttle and against the city's own alternatives, by an integer programme) is specified and audited. Its first scripts are committed, but it was not run on Tangier before the deadline (section 6).
+- **Routes, run after the hand-in (13 and 14 December, section 6).** In the 28 cases that change one assumption at a time, no detour could be chosen at all: the fleet limit or the per-route limits removed every one first, so these cases do not test the idea. In 8 joint cases (10% spare buses with each uptake and each timing rule), one detour is chosen in 7 of 72 solves, always the same one and only at the 15-minute cap; even then, direct shuttles with lines chosen freely net more person-minutes. Under our limits the data give no reason to detour the shuttles. Changes to today's network chosen by the same programme net 470,844 person-minutes a year at the lowest measured uptake, for 2% more bus-km.
 
 ## 1. Problem
 
@@ -98,11 +98,11 @@ The route method follows `docs/plan.md` §6 and the team leader's rulings of 8 D
 
 1. **usual**: every shuttle direct, no everyday line; 0 by definition and always feasible. This is the baseline.
 2. **Run A**: shuttle detours and the everyday lines they become.
-3. **direct shuttles plus the same lines**: Run A's everyday lines without detouring the shuttles. Run A minus this row is what the detour itself adds; it cannot be positive.
+3. **direct shuttles plus the same lines**: every shuttle direct, with everyday lines chosen from the same candidates but not tied to a shuttle path. Run A minus this row is the price of tying a line to a shuttle path. It cannot be positive, by construction: a line can always run without detouring the shuttle.
 4. **Run B**: direct shuttles plus separate lines, extensions and reroutes, and Run A's lines run separately. It is called a ceiling only if the check "Run B ≥ level 3" passes.
 5. Run A's gain over the usual approach, split into what its lines save and what its detours cost fans.
 
-Each detour cap (5, 10, 15 minutes) and horizon (30, 365, 1,825 days) is solved at the low uptake, and stability is tested one assumption at a time. If every pick is direct, the script prints "no detour is worth its cost under these limits".
+Each detour cap (5, 10, 15 minutes) and horizon (30, 365, 1,825 days) is solved at the low uptake. Stability is tested in 28 cases that change one assumption at a time, and in 8 joint cases added after the audit (10% spare buses with each uptake and each timing rule), reported apart. For every solve the script counts the detours available to choose: within the cap, justified by today's residents, and fitting the fleet. When none is picked and none was available, it prints "no detour is picked, and none could be chosen under these limits".
 
 ## 4. Results: walking access
 
@@ -198,14 +198,62 @@ The route settings of section 3.5 were fixed in `config/assumptions.yaml` (8 Dec
 
 <!-- ROUTES-RESULTS -->
 
-The route method is specified and audited but was not run on Tangier before the deadline. What exists:
+**What was run.** Tickets 10 to 13 were run on the real tables on 13 and 14 December, after the hand-in. Ticket 10 gives 5,881 candidate lines. The base set holds 2,741 of them: 19 direct shuttles, 37 shuttle detours and 2,685 everyday candidates (new lines, extensions, reroutes and separate lines); the other 3,140 enter only the wider-set case. Ticket 13 solves the levels of section 3.5 in 28 one-at-a-time cases and 8 joint cases, each at three detour caps and three horizons: 324 solves per level. Each ticket is a draft pull request (#42 to #45) with its own bias audit; none is merged.
 
-- the route generator (ticket 10, `scripts/07_routes.py`, PR #39, on `main`): allowed ends, candidate lines of five types, their paths and stops; run on the real tables on 9 December, after the hand-in, it gives 5,884 candidate lines, none of them scored;
-- the match-day score (ticket 11, `scripts/08_matchday_score.py`, branch `build/t11`): fans' minutes, buses and stadium load for each shuttle candidate;
-- the daily score (ticket 12, `scripts/09_daily_score.py`, branch `build/t12-r2`): residents' minutes saved and the uptake measured on today's lines;
-- the evaluation (ticket 13, `scripts/10_stress_test.py`, branch `build/t13-r2`): the integer programme with the five levels above.
+**Detours.** In the 28 one-at-a-time cases (252 solves) no detour was available to choose. In 26 of them there is no spare bus, and every detour needs more buses than its direct route. No candidate detour adds 5 minutes or less per fan in any case. In the two cases with spare buses, no detour is both within the cap and justified by today's residents. So these cases do not show that the programme weighed the detours and set them aside: the limits removed them first. They do not test the idea.
 
-The three scoring scripts are committed first versions. They are not yet integrated with each other, run on the real tables, or reviewed. We therefore give no route result, no chosen route and no net minutes. The diagnosis does not depend on them. Two of its results bear on the route question: the 2030 additions bring few new residents near a stop, and the desert groups hold under half of the residents far from a stop, so, under the rule as fixed, routes aimed at the desert groups would pass near under half of them.
+The 8 joint cases give 10% spare buses with each uptake (low, middle, high) and each timing rule (headline; main roads not timed faster; shuttles at 15 km/h). In their 72 solves, 15 detours were available to choose, in 8 solves. A detour is chosen in 7 solves, always the same one (`sh_place_ligue_arabe_010`), always at the 15-minute cap, adding 11.0 or 12.1 minutes per fan, under the two other timing rules, over 5 years (or 1 year at the high uptake). With the headline timing none is chosen at any uptake: every detour whose own net minutes are positive adds more than 15 minutes per fan (the nearest adds 19.4).
+
+Where a detour is chosen, Run A still nets less than direct shuttles with lines chosen freely. With main roads not timed faster, low uptake and 5 years: Run A 252,738 person-minutes (residents save 775,122, fans lose 522,384); level 3 nets 1,215,022 and Run B 2,354,218. This holds by construction, as section 3.5 says, so it is not a finding. Under our limits the data give no reason to detour the shuttles.
+
+In this model a detour pays back only when three things hold together: spare buses for it (about 7 more buses on 552 in that case), fans who accept the minutes it adds, and enough residents using its line for long enough. Under the headline timing the detour nearest to paying back adds 19.4 minutes per fan. Over 5 years it is 186,926 person-minutes short at the low uptake; it would break even at an uptake of 0.25% (low 0.20%, middle 0.62%). Over 30 days no detour pays back in any case.
+
+*Table 1. Headline case (low uptake 0.20%, no growth, no spare bus, budget 2% of today's bus-km). Net person-minutes against the usual approach; the same at every detour cap.*
+
+| Level | 30 days | 1 year | 5 years | Bus-km a year |
+|---|---|---|---|---|
+| Usual approach (baseline) | 0 | 0 | 0 | 0 |
+| Run A: all shuttles direct, lines on their paths | 5,164 | 62,828 | 314,138 | 387,476 |
+| Direct shuttles, lines chosen freely (level 3) | 19,973 | 243,004 | 1,215,022 | 428,204 |
+| Run B: direct shuttles, changes to today's network (ceiling) | 38,699 | 470,844 | 2,354,218 | 431,670 |
+
+*Source: `run_a_vs_run_b.csv` (ticket 13, `scripts/10_stress_test.py`, PR #45). Run A minus level 3 is -14,809, -180,177 and -900,884: the price of tying a line to a shuttle path. If Run A's lines stop after the tournament it nets 0. Run A's 5,164 over 30 days is 172 person-minutes a day. Run B charges every longer journey in full; read otherwise, its 30-day value is 38,763 or 40,878.*
+
+**What the method does find.** Run B chooses changes to today's network among the 2,685 everyday candidates. The headline budget is 2% of today's 21,720,016 bus-km a year. The 5% and 10% rows are two of the stability cases, not a recommendation.
+
+*Table 2. Run B at three budgets: one year, low uptake, no growth.*
+
+| Budget | Changes chosen | Net person-minutes a year | Bus-km a year | Net minutes per bus-km |
+|---|---|---|---|---|
+| 2% (headline) | 4: 2 new lines; reroutes of L13 and LI9 | 470,844 | 431,670 | 1.09 |
+| 5% | 7: 3 new lines; extensions of L2, L6, L7; reroute of LI9 | 638,348 | 1,073,807 | 0.59 |
+| 10% | 10: 4 new lines; extensions of L2, L6, L7, L10, L20; reroute of LI9 | 818,049 | 2,169,685 | 0.38 |
+
+*Source: `chosen_sets.csv` and `network_effect.csv` (`scripts/11_network_effect.py`). 470,844 a year is 1,290 person-minutes a day for the whole city.*
+
+Who gains: residents living in squares where the average trip gets shorter by at least the given minutes (all residents / those more than 10 minutes' walk from a stop today / those in the desert groups).
+
+| Trip shorter by | 2% (4 changes) | 5% (7 changes) | 10% (10 changes) |
+|---|---|---|---|
+| more than 0 min | 340,005 / 40,369 / 17,476 | 540,588 / 54,622 / 28,981 | 1,019,863 / 61,381 / 29,615 |
+| 0.5 min or more | 229,518 / 33,672 / 12,693 | 282,553 / 38,222 / 14,027 | 372,709 / 41,622 / 14,465 |
+| 1 min or more | 129,933 / 30,241 / 10,740 | 149,742 / 33,882 / 11,578 | 172,914 / 36,401 / 11,930 |
+| 2 min or more | 32,861 / 22,249 / 8,753 | 65,061 / 27,205 / 10,045 | 80,413 / 31,765 / 10,099 |
+| 5 min or more | 4,537 / 4,225 / 1,705 | 5,690 / 4,317 / 2,414 | 7,299 / 3,268 / 1,056 |
+
+*Source: `network_effect.csv`. Out of 1,395,900 residents, 74,972 far from a stop and 36,046 in the desert groups.*
+
+In each of the three sets, 100,191 residents live in squares where a journey gets longer, because of the reroute of LI9. These figures count every resident of a square, not the people who would take the bus: the uptake is what turns them into minutes. We give every threshold because the 1-minute line of Figure 5 was drawn after the numbers were seen.
+
+Uptake sets the size. At the 2% budget Run B nets 470,844 person-minutes a year at the low measured uptake (0.20%), 1,494,187 at the middle (0.62%) and 4,680,035 at the high (1.95%).
+
+![Changes to today's network at three budgets](figures/network_changes.png)
+
+*Figure 5. Today's bus lines (grey) and the changes Run B chooses at budgets of 2%, 5% and 10% of today's bus-km (orange), with the squares where the average trip gets shorter. One year, low uptake, no growth. The 1-minute line in the panel titles was drawn after the numbers were seen; the table above gives every threshold. Source: `figures/network_changes.png`, script `scripts/11_network_effect.py` (branch `routes-report`).*
+
+![Every candidate detour against the four levels](figures/tradeoff.png)
+
+*Figure 6. Each of the 37 candidate detours, at the three measured uptakes: fans' minutes lost over all matches against its own net minutes with its strongest everyday line, at 30 days, 1 year and 5 years, headline settings otherwise (no spare bus). Points above zero are detours that would pay back if a spare bus existed and fans accepted their extra minutes; crosses mark those above the 15-minute cap. Run A, level 3, Run B and the usual approach are drawn at the 15-minute cap. Source: `figures/tradeoff.png`, script `scripts/10_stress_test.py` (PR #45).*
 
 ## 7. Limits and next steps
 
@@ -213,8 +261,8 @@ The three scoring scripts are committed first versions. They are not yet integra
 
 **Blocking findings and where they stand.**
 
-1. *The programme was not fully specified for the direct route* (one variable for both the shuttle and its everyday line; criterion 6 could remove a direct route that saves nothing). Fixed in the rulings: x and z are separate, the usual approach is always feasible and scores 0, and no direct route is ever removed. Not yet run on Tangier.
-2. *The detour was credited with the everyday line's minutes, and Run B could not contain that line.* Fixed in the rulings: the row "direct shuttles plus the same lines" is added, and Run B includes Run A's lines run separately. Not yet run on Tangier.
+1. *The programme was not fully specified for the direct route* (one variable for both the shuttle and its everyday line; criterion 6 could remove a direct route that saves nothing). Fixed in the rulings: x and z are separate, the usual approach is always feasible and scores 0, and no direct route is ever removed. Run on Tangier on 13 and 14 December (section 6).
+2. *The detour was credited with the everyday line's minutes, and Run B could not contain that line.* Fixed in the rulings: the row "direct shuttles plus the same lines" is added, and Run B includes Run A's lines run separately. Run on Tangier on 13 and 14 December (section 6).
 3. *The desert clusters mostly redrew the zones and fixed the number of deserts in advance.* Fixed: deserts follow the written rule of section 3.4, zero is allowed, and k-means is a description (agreement with zones 0.047).
 4. *Ticket 03's own audit: the stadium drop-off limit (180 buses an hour, no source found) was worked back from our own demand.* It covers the pre-match peak (169.9 buses an hour) but not the post-match peak that ticket 11 measures (339.8). Under the rulings drop-off is a check printed for the whole match-day plan, not a constraint on routes. Since 12 December the entry holds 350 and says it is a size we report, not a limit.
 
@@ -236,12 +284,28 @@ The three scoring scripts are committed first versions. They are not yet integra
 
 - *The stop data is the old operator's network.* Stops and lines were mapped by volunteers, mostly in October 2024, and are tagged with the previous operator, Alsa. Since December 2025 a new operator runs the buses; 280 buses were bought for it, against 190 under Alsa, and no list of its lines is public. If stops were added, fewer residents are far from a stop than we count.
 - *The pick-up points come from the 2025 Africa Cup.* Six of the 7 are the 2025 shuttle points (the operator's portal shows four: station, Corniche, Place de la Ligue arabe, route de Rabat; Merkala comes from one press report and Place Faro from another); the airport is our addition. The Place de la Ligue arabe point is 533 m from the 2025 boarding point; which one is the anchor is not settled. Where World Cup fans will start is not known, and no other origin is tested.
-- *Stadium and matches.* We take the gross capacity, 75,600 seats, and assume every seat is filled, which overstates fans and what a detour costs them. FIFA has not published matches per stadium; we use 9, the most any stadium has in 2026, with 5 and 7 as other values (fans' minutes lost would be 44% or 22% lower). The post-match exit window is 90 minutes, the span of the 2025 timetable and the longest the window can be. The route settings use 90 minutes only; the 60-minute case has not been run. A longer window needs fewer buses at the peak, so this choice pushes toward fewer extra buses and makes detours look cheaper in buses than they may be. The two park-and-ride car parks had 600 spaces each in 2025; our scenarios send 2,300 to 20,400 shuttle fans through them per match, which above about 4,000 needs more parking than existed.
+- *Stadium and matches.* We take the gross capacity, 75,600 seats, and assume every seat is filled, which overstates fans and what a detour costs them. FIFA has not published matches per stadium; we use 9, the most any stadium has in 2026, with 5 and 7 as other values (fans' minutes lost would be 44% or 22% lower). The post-match exit window is 90 minutes, the span of the 2025 timetable and the longest the window can be. The route headline uses 90 minutes; 60 minutes is one of the 28 route cases, where the direct shuttles alone need 509 buses after a match. A longer window needs fewer buses at the peak, so this choice pushes toward fewer extra buses and makes detours look cheaper in buses than they may be. The two park-and-ride car parks had 600 spaces each in 2025; our scenarios send 2,300 to 20,400 shuttle fans through them per match, which above about 4,000 needs more parking than existed.
 - *Built-up growth.* GHSL's 2015 and 2020 epochs are modelled from imagery whose last image is from 2018, so building after 2018 is not seen. This matters most in Gueznaia and Laaouama. Built-up growth per hexagon is a ratio on a small base in 165 of 367 hexagons (under 1% built-up in 2015).
 - *The largest desert group rests on one hexagon.* D1 (18,743 residents) depends on a hexagon beside the Gueznaia industrial zone holding 12,621 residents, 35% of all desert residents. Its grid residents are multiplied by 3.72 to reach HCP's commune total after industrial land is removed. The desert rule was not re-run under the second population pattern.
 - *Small rules that lean the same way.* Stops on new lines would be placed where they reach most residents while bus speed is a fixed average, so extra stops cost no time. Waiting is half the time between buses on all lines, which overstates waits on infrequent lines.
 - *The 2030 additions are our drawings.* The rapid-bus corridor is 20.7 km against the published 22 km; 49% of it lies on the four streets the announcement names, the rest is our shortest-path link, and the stations are equal intervals. Line 19 is drawn with 55 stops against the study's 26, assumed to run in 2030 although the operator changed, and its western part probably duplicates the mapped line LI19. Line 19 passes 1,034 m from the airport terminal; the ticket's 500 m test was changed after the result was seen, to a recorded measurement that stops above 1,500 m. Its 445 m from the stadium is not independent of how we placed the drawing. The case "rapid bus not built" is given only as the today's-stops row. Lines LI5 and LI8 have a wrong last stop in OpenStreetMap; their lengths and terminals in our tables are wrong.
 - *Hexagon features.* "Lines within 500 m" is counted from the hexagon centre on today's stops, while walking time uses the 2030 stops. A value of 0 does not mean no bus nearby: 52% of the residents of such hexagons are within 10 minutes of a stop. A hexagon's walking time is a mean over its residents, not a count of residents far from a stop.
+
+**Limits of the route results** (the audits of tickets 10 to 13 and the rulings of 14 December).
+
+- The 28 one-at-a-time cases had no detour to choose: no spare bus in 26 of them, and the per-route limits in the other two. Only the 8 joint cases put a detour before the programme.
+- The headline stacks the cautious value of each assumption (lowest measured uptake, no growth, no spare bus). The stability cases change one value at a time, plus the 8 joint cases.
+- Run A can never be ahead of level 3, by construction: the model gives a detour no benefit of its own (no shared fleet, no stop that exists only because the shuttle ran). We report the gap as the price of tying a line to a shuttle, not as a finding.
+- The objective counts minutes only. Bus-km enter only through the budget limit, so a line that saves few minutes is run if the budget has room.
+- 608 of the 1,576 reroute candidates are costed at 0 extra bus-km and 0 passengers' minutes lost, and Run B's two reroutes at the 2% budget are among them. Passengers who board at a stop a reroute drops are not counted in the loss. Reroute minutes are not reliable in either direction. Run B is the most the programme finds among our candidates, not an upper bound on what the city could do.
+- A new line or an extension can only shorten journeys in this model: it is added to today's network and no bus is taken from another line. That its minutes are positive is not a finding; only their size is.
+- The "could it say yes" test (uptake set to 1, 20% spare buses, 15-minute cap) picks a detour over 5 years only, none over 30 days or 1 year. Its pass rule, a detour at one horizon or more, was settled after the result was known.
+- Under ticket 12's "urban" stop definition, extended and rerouted regional lines keep stops that today's lines are not given. This is a known error; that case is used in no sentence.
+- The direct shuttles alone need 340 buses after a match in the headline, against 280 bought. This assumes 89 passengers a bus, the 2018-2019 average; at 118 it would be 256.
+- The spare-bus allowance of the joint cases is a share of the buses the direct shuttles need, which include a 10-minute layover at each end, our own choice.
+- Where a round trip is longer than the exit window, the formula still charges a detour extra buses in proportion to its length. This overstates the bus cost of detours.
+- The "who gains" counts are residents of 100 m squares, not bus users, and rest on the same population grid as sections 4 and 5.
+- Ticket 10's candidate ids of everyday lines are not stable between runs; the 5,881 lines are those of the run of 13 December.
 
 **Things a person must confirm before these results are final.**
 
@@ -250,11 +314,11 @@ The three scoring scripts are committed first versions. They are not yet integra
 - The coordinates of the 12 anchor points on two sources each, the source for Place Faro, and the drop-off value of blocking finding 4.
 - The 33 findings marked "fix before submission".
 
-**Next steps.** Score the routes (tickets 11 to 13) on the real tables and report the five levels for each detour cap and horizon; add the industrial-land case to the sensitivity table; have a teammate review what was merged and read the imagery.
+**Next steps.** Have a teammate review the four route pull requests (#42 to #45) and fix ticket 12's "urban" case; cost the reroutes that now cost nothing; add the industrial-land case to the sensitivity table; have a teammate review what was merged and read the imagery.
 
 ## 8. Reproducibility
 
-With Python 3.11 and `uv`. On `main`, `run_all.py` runs scripts 00 to 07 (since 13 December, when PRs #32 to #37 and #39 were merged):
+With Python 3.11 and `uv`. On `main`, `run_all.py` runs scripts 00 to 07 (since 13 December, when PRs #32 to #37 and #39 were merged). It will run the route scripts too once pull requests #42 to #45 are merged:
 
 ```bash
 uv sync
@@ -264,5 +328,5 @@ uv run python scripts/check_repo.py     # settings, HCP file, no stray data
 
 - Every uncertain value is in `config/assumptions.yaml`, with its role, unit, basis and other values; every dataset is in `config/sources.yaml` with its link, licence and date pulled. Data files are not committed, except the HCP file; the scripts download what they need.
 - Each script checks its own merge tests and stops with a clear message if one fails. The walking-access script runs in about 11 seconds.
-- Scripts: `00_boundaries.py`, `01_hcp_tables.py`, `02_bus_network.py`, `03_population_grid.py`, `03b_bus_network_2030.py`, `04_walk_access.py`, `05_hexagons.py`, `06_deserts.py`, `06b_deserts_map.py`, `07_routes.py`; the scoring scripts `08_matchday_score.py` to `10_stress_test.py` are on their build branches.
-- The results in this report come from the branches `walk-access` (PR #34), `hexagons` (PR #35), `bus-network-2030` (PR #33), `anchors` (PR #32), `deserts` (PR #36), `deserts-map` (PR #37) and `audit` (PR #31), run on the real data on 8 December 2026 and merged into `main` on 13 December.
+- Scripts: `00_boundaries.py`, `01_hcp_tables.py`, `02_bus_network.py`, `03_population_grid.py`, `03b_bus_network_2030.py`, `04_walk_access.py`, `05_hexagons.py`, `06_deserts.py`, `06b_deserts_map.py`, `07_routes.py`. The route scripts `08_matchday_score.py`, `09_daily_score.py`, `10_stress_test.py` and `11_network_effect.py` are on the branches of pull requests #42 to #45 (`routes-direct-lines`, `matchday-score`, `daily-score`, `route-evaluation`) and on `routes-report`. Script 10 needs about 50 minutes and 16 GB of memory the first time, and about 14 minutes when solved programmes are kept on disk (`ROUTE_EVAL_STORE`).
+- The results in this report come from the branches `walk-access` (PR #34), `hexagons` (PR #35), `bus-network-2030` (PR #33), `anchors` (PR #32), `deserts` (PR #36), `deserts-map` (PR #37) and `audit` (PR #31), run on the real data on 8 December 2026 and merged into `main` on 13 December. The route results of section 6 come from the run of 14 December (02:56 to 03:10, commit `710ee03` on `route-evaluation`) and from `scripts/11_network_effect.py`.

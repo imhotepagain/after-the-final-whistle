@@ -67,11 +67,14 @@ uv run python scripts/check_repo.py       # settings, HCP file, no stray data (a
 | `04_walk_access.py` | Walking time to the nearest stop; residents beyond 5 / 10 / 15 minutes | C |
 | `05_hexagons.py` | One row per neighbourhood hexagon: density, growth, access, poverty index | B |
 | `06_deserts.py` | Neighbourhood types by clustering; the transport deserts | C |
-| `07_routes.py` | Candidate shuttle routes through the deserts | A |
-| `08_matchday_score.py` | Buses needed and fan travel time per route | A |
-| `09_daily_score.py` | Residents each route newly puts within reach of a stop | C |
-| `10_stress_test.py` | Price and robustness of each route over the stability cases; trade-off chart | C |
+| `07_routes.py` ✅ | Every candidate line, by rule, with its ends, path and stops: shuttle rows (direct and detours) per pick-up point, everyday lines, separate lines, extensions and reroutes of today's lines; it builds candidates and never picks | A |
+| `08_matchday_score.py` ✅ | Match-day score of every shuttle row under each set of match-day assumptions: fans on the route, extra minutes per fan, fans' minutes lost, buses needed, buses per hour at the stadium | A |
+| `09_daily_score.py` ✅ | Daily score of every line that would run after the tournament: minutes saved per square each day, jobs and services within reach, buses and bus-km to run it, minutes lost by today's passengers on a reroute; the uptake measured on today's lines | C |
+| `10_stress_test.py` ✅ | Route evaluation: net minutes per route and case; the set chosen at four levels (usual approach, Run A, direct shuttles plus lines, Run B); detours available to choose; stability over 28 cases and 8 joint cases; trade-off figure | C |
+| `11_network_effect.py` ✅ | Who gains from the changes chosen at three budgets; map of today's lines against the changes | A |
 | `app.py` | Dashboard: map, trade-off chart, sliders | B |
+
+`10_stress_test.py` reads three environment settings: `ROUTE_EVAL_WORKERS` (how many programmes are solved at once; default: the number of cores less one), `ROUTE_EVAL_TIME_LIMIT` (seconds allowed per programme; default 1500) and `ROUTE_EVAL_STORE` (a folder where solved programmes are kept and read again; off when unset). The full run needs about 50 minutes and 16 GB of memory the first time, and about 14 minutes afterwards.
 
 Each script reads from `data/raw` or `data/processed` and writes to `data/processed` or `figures`:
 

@@ -2,7 +2,7 @@
 
 **« Qui, à Tanger, vit loin d’un arrêt de bus formel, et les navettes de la Coupe du monde 2030 pourraient-elles devenir des lignes du quotidien pour ces habitants ? »**
 
-Équipe vastech. Datathon Data-Territoires 2026 (HCP), thème *Urbanisation, habitat et mobilité*. Rapport final, 8 décembre 2026. Références au dépôt mises à jour le 13 décembre 2026, à la fusion de ses pull requests ; aucun chiffre ni figure n’est modifié.
+Équipe vastech. Datathon Data-Territoires 2026 (HCP), thème *Urbanisation, habitat et mobilité*. Rapport final, 8 décembre 2026. Références au dépôt mises à jour le 13 décembre 2026, à la fusion de ses pull requests ; aucun chiffre ni figure n’est modifié. Résultats des itinéraires ajoutés le 14 décembre 2026, après la remise (résumé, sections 3.5, 6, 7 et 8) ; le diagnostic des sections 1 à 5 est inchangé.
 
 Dépôt : github.com/imhotepagain/after-the-final-whistle
 
@@ -14,7 +14,7 @@ Nous avons placé la population du recensement HCP 2024 des sept zones de Tanger
 - Le chiffre dépend de choix que nous avons faits, et nous donnons chaque valeur : 98 050 (7,0 %) si l’on écarte les arrêts desservis uniquement par des lignes régionales ou industrielles ; 199 367 (14,3 %) sous un second motif de population ; environ 105 000 et 57 000 à des vitesses de marche de 4 et 5 km/h.
 - Gueznaia et Médina comptent à peu près le même nombre de ces habitants (24 770 et 23 581). Gueznaia a la part la plus élevée sur la grille principale (27,9 %), mais la zone qui arrive en tête change avec la méthode.
 - Une règle écrite, fixée avant tout résultat, trouve 7 groupes d’hexagones voisins où la plupart des habitants sont loin d’un arrêt. Ils comptent 30 905 habitants au-delà de 10 minutes de marche (36 046 habitants au total) : **41,2 % de tous les habitants au-delà de 10 minutes de marche, moins de la moitié avec notre règle telle que fixée** (58,7 % si un hexagone était compté comme éloigné à 40 % au lieu de 50 % ; 56,5 % avec l’autre définition des arrêts).
-- La méthode des itinéraires (détours de navettes évalués face à la navette directe et face aux alternatives propres à la ville, par un programme en nombres entiers) est spécifiée et auditée. Ses premiers scripts sont versionnés, mais elle n’a pas été exécutée sur Tanger avant l’échéance (section 6).
+- **Itinéraires, exécutés après la remise (13 et 14 décembre, section 6).** Dans les 28 cas qui changent une hypothèse à la fois, aucun détour ne pouvait être choisi : la limite de flotte ou les limites par itinéraire les ont tous écartés d’abord, donc ces cas ne testent pas l’idée. Dans 8 cas combinés (10 % de bus en réserve avec chaque taux d’usage et chaque règle de temps), un détour est choisi dans 7 résolutions sur 72, toujours le même et seulement au plafond de 15 minutes ; même alors, des navettes directes avec des lignes choisies librement donnent plus de minutes-personnes nettes. Sous nos limites, les données ne donnent aucune raison de détourner les navettes. Des changements au réseau actuel choisis par le même programme donnent 470 844 minutes-personnes nettes par an au taux d’usage mesuré le plus bas, pour 2 % de bus-km en plus.
 
 ## 1. Problème
 
@@ -98,11 +98,11 @@ La méthode des itinéraires suit `docs/plan.md` §6 et les décisions du chef d
 
 1. **approche habituelle** : toutes les navettes directes, aucune ligne du quotidien ; 0 par définition et toujours réalisable. C’est la référence.
 2. **Run A** : les détours des navettes et les lignes du quotidien qu’ils deviennent.
-3. **navettes directes plus les mêmes lignes** : les lignes du quotidien de Run A sans détourner les navettes. Run A moins cette ligne est ce que le détour ajoute en lui-même ; ce ne peut pas être positif.
+3. **navettes directes plus les mêmes lignes** : toutes les navettes directes, avec des lignes du quotidien choisies parmi les mêmes candidats mais non liées au tracé d’une navette. Run A moins cette ligne est le prix de lier une ligne au tracé d’une navette. Ce ne peut pas être positif, par construction : une ligne peut toujours circuler sans détourner la navette.
 4. **Run B** : navettes directes plus lignes séparées, prolongements et déviations, et les lignes de Run A exploitées séparément. Il n’est appelé plafond que si le contrôle « Run B ≥ niveau 3 » passe.
 5. Le gain de Run A sur l’approche habituelle, séparé entre ce que ses lignes économisent et ce que ses détours coûtent aux supporters.
 
-Chaque plafond de détour (5, 10, 15 minutes) et chaque horizon (30, 365, 1 825 jours) est résolu au taux d’usage bas, et la stabilité est testée une hypothèse à la fois. Si tous les choix sont directs, le script affiche « aucun détour ne vaut son coût sous ces limites ».
+Chaque plafond de détour (5, 10, 15 minutes) et chaque horizon (30, 365, 1 825 jours) est résolu au taux d’usage bas. La stabilité est testée dans 28 cas qui changent une hypothèse à la fois, et dans 8 cas combinés ajoutés après l’audit (10 % de bus en réserve avec chaque taux d’usage et chaque règle de temps), donnés à part. Pour chaque résolution, le script compte les détours qui pouvaient être choisis : sous le plafond, justifiés par les habitants actuels et tenant dans la flotte. Quand aucun n’est choisi et qu’aucun ne pouvait l’être, il affiche « no detour is picked, and none could be chosen under these limits » (aucun détour n’est choisi, et aucun ne pouvait l’être sous ces limites).
 
 ## 4. Résultats : accès à pied
 
@@ -198,14 +198,62 @@ Les paramètres des itinéraires de la section 3.5 ont été fixés dans `config
 
 <!-- ROUTES-RESULTS -->
 
-La méthode des itinéraires est spécifiée et auditée mais n’a pas été exécutée sur Tanger avant l’échéance. Ce qui existe :
+**Ce qui a été exécuté.** Les tickets 10 à 13 ont été exécutés sur les tables réelles les 13 et 14 décembre, après la remise. Le ticket 10 donne 5 881 lignes candidates. L’ensemble de base en compte 2 741 : 19 navettes directes, 37 détours de navettes et 2 685 candidats du quotidien (lignes nouvelles, prolongements, déviations et lignes séparées) ; les 3 140 autres n’entrent que dans le cas de l’ensemble élargi. Le ticket 13 résout les niveaux de la section 3.5 dans 28 cas à une hypothèse à la fois et 8 cas combinés, chacun à trois plafonds de détour et trois horizons : 324 résolutions par niveau. Chaque ticket est une pull request en brouillon (#42 à #45) avec son propre audit de biais ; aucune n’est fusionnée.
 
-- le générateur d’itinéraires (ticket 10, `scripts/07_routes.py`, PR #39, sur `main`) : terminus admis, lignes candidates de cinq types, leurs tracés et leurs arrêts ; exécuté sur les tables réelles le 9 décembre, après la remise, il donne 5 884 lignes candidates, dont aucune n’est évaluée ;
-- le score de jour de match (ticket 11, `scripts/08_matchday_score.py`, branche `build/t11`) : minutes des supporters, bus et charge au stade pour chaque navette candidate ;
-- le score quotidien (ticket 12, `scripts/09_daily_score.py`, branche `build/t12-r2`) : minutes économisées par les habitants et taux d’usage mesuré sur les lignes actuelles ;
-- l’évaluation (ticket 13, `scripts/10_stress_test.py`, branche `build/t13-r2`) : le programme en nombres entiers avec les cinq niveaux ci-dessus.
+**Détours.** Dans les 28 cas à une hypothèse à la fois (252 résolutions), aucun détour ne pouvait être choisi. Dans 26 d’entre eux il n’y a aucun bus en réserve, et chaque détour demande plus de bus que son tracé direct. Aucun détour candidat n’ajoute 5 minutes ou moins par supporter, dans aucun cas. Dans les deux cas avec des bus en réserve, aucun détour n’est à la fois sous le plafond et justifié par les habitants actuels. Ces cas ne montrent donc pas que le programme a pesé les détours et les a écartés : les limites les ont retirés avant. Ils ne testent pas l’idée.
 
-Les trois scripts de score sont des premières versions versionnées. Ils ne sont pas encore intégrés entre eux, exécutés sur les tables réelles, ni relus. Nous ne donnons donc aucun résultat d’itinéraire, aucun itinéraire retenu et aucune minute nette. Le diagnostic n’en dépend pas. Deux de ses résultats éclairent la question des itinéraires : les ajouts de 2030 amènent peu de nouveaux habitants près d’un arrêt, et les groupes de désert comptent moins de la moitié des habitants loin d’un arrêt, donc, selon la règle telle que fixée, des itinéraires visant les groupes de désert passeraient près de moins de la moitié d’entre eux.
+Les 8 cas combinés donnent 10 % de bus en réserve avec chaque taux d’usage (bas, moyen, haut) et chaque règle de temps (celle du cas principal ; grands axes non chronométrés plus vite ; navettes à 15 km/h). Dans leurs 72 résolutions, 15 détours pouvaient être choisis, dans 8 résolutions. Un détour est choisi dans 7 résolutions, toujours le même (`sh_place_ligue_arabe_010`), toujours au plafond de 15 minutes, avec 11,0 ou 12,1 minutes de plus par supporter, sous les deux autres règles de temps, sur 5 ans (ou sur 1 an au taux d’usage haut). Avec la règle de temps du cas principal, aucun n’est choisi, à aucun taux d’usage : chaque détour dont les minutes nettes propres sont positives ajoute plus de 15 minutes par supporter (le plus proche en ajoute 19,4).
+
+Là où un détour est choisi, Run A donne encore moins que des navettes directes avec des lignes choisies librement. Avec les grands axes non chronométrés plus vite, le taux d’usage bas et 5 ans : Run A 252 738 minutes-personnes (les habitants économisent 775 122, les supporters perdent 522 384) ; le niveau 3 donne 1 215 022 et Run B 2 354 218. C’est vrai par construction, comme le dit la section 3.5, ce n’est donc pas un résultat. Sous nos limites, les données ne donnent aucune raison de détourner les navettes.
+
+Dans ce modèle, un détour n’est rentable que si trois conditions sont réunies : des bus en réserve pour lui (environ 7 bus de plus sur 552 dans ce cas), des supporters qui acceptent les minutes qu’il ajoute, et assez d’habitants qui prennent sa ligne assez longtemps. Avec la règle de temps du cas principal, le détour le plus proche de la rentabilité ajoute 19,4 minutes par supporter. Sur 5 ans, il lui manque 186 926 minutes-personnes au taux d’usage bas ; il serait à l’équilibre à un taux d’usage de 0,25 % (bas 0,20 %, moyen 0,62 %). Sur 30 jours, aucun détour n’est rentable, dans aucun cas.
+
+*Tableau 1. Cas principal (taux d’usage bas 0,20 %, croissance nulle, aucun bus en réserve, budget de 2 % des bus-km actuels). Minutes-personnes nettes par rapport à l’approche habituelle ; les mêmes à chaque plafond de détour.*
+
+| Niveau | 30 jours | 1 an | 5 ans | Bus-km par an |
+|---|---|---|---|---|
+| Approche habituelle (référence) | 0 | 0 | 0 | 0 |
+| Run A : toutes les navettes directes, lignes sur leurs tracés | 5 164 | 62 828 | 314 138 | 387 476 |
+| Navettes directes, lignes choisies librement (niveau 3) | 19 973 | 243 004 | 1 215 022 | 428 204 |
+| Run B : navettes directes, changements au réseau actuel (plafond) | 38 699 | 470 844 | 2 354 218 | 431 670 |
+
+*Source : `run_a_vs_run_b.csv` (ticket 13, `scripts/10_stress_test.py`, PR #45). Run A moins le niveau 3 vaut −14 809, −180 177 et −900 884 : le prix de lier une ligne au tracé d’une navette. Si les lignes de Run A s’arrêtent après le tournoi, il vaut 0. Les 5 164 de Run A sur 30 jours font 172 minutes-personnes par jour. Run B compte en entier chaque trajet allongé ; lu autrement, sa valeur sur 30 jours est de 38 763 ou 40 878.*
+
+**Ce que la méthode trouve.** Run B choisit des changements au réseau actuel parmi les 2 685 candidats du quotidien. Le budget du cas principal est de 2 % des 21 720 016 bus-km annuels actuels. Les lignes à 5 % et 10 % sont deux des cas de stabilité, pas une recommandation.
+
+*Tableau 2. Run B à trois budgets : un an, taux d’usage bas, croissance nulle.*
+
+| Budget | Changements choisis | Minutes-personnes nettes par an | Bus-km par an | Minutes nettes par bus-km |
+|---|---|---|---|---|
+| 2 % (cas principal) | 4 : 2 lignes nouvelles ; déviations de L13 et LI9 | 470 844 | 431 670 | 1,09 |
+| 5 % | 7 : 3 lignes nouvelles ; prolongements de L2, L6, L7 ; déviation de LI9 | 638 348 | 1 073 807 | 0,59 |
+| 10 % | 10 : 4 lignes nouvelles ; prolongements de L2, L6, L7, L10, L20 ; déviation de LI9 | 818 049 | 2 169 685 | 0,38 |
+
+*Source : `chosen_sets.csv` et `network_effect.csv` (`scripts/11_network_effect.py`). 470 844 par an font 1 290 minutes-personnes par jour pour toute la ville.*
+
+Qui en bénéficie : habitants des carrés où le trajet moyen raccourcit d’au moins le nombre de minutes donné (tous les habitants / ceux à plus de 10 minutes de marche d’un arrêt aujourd’hui / ceux des groupes de désert).
+
+| Trajet plus court de | 2 % (4 changements) | 5 % (7 changements) | 10 % (10 changements) |
+|---|---|---|---|
+| plus de 0 min | 340 005 / 40 369 / 17 476 | 540 588 / 54 622 / 28 981 | 1 019 863 / 61 381 / 29 615 |
+| 0,5 min ou plus | 229 518 / 33 672 / 12 693 | 282 553 / 38 222 / 14 027 | 372 709 / 41 622 / 14 465 |
+| 1 min ou plus | 129 933 / 30 241 / 10 740 | 149 742 / 33 882 / 11 578 | 172 914 / 36 401 / 11 930 |
+| 2 min ou plus | 32 861 / 22 249 / 8 753 | 65 061 / 27 205 / 10 045 | 80 413 / 31 765 / 10 099 |
+| 5 min ou plus | 4 537 / 4 225 / 1 705 | 5 690 / 4 317 / 2 414 | 7 299 / 3 268 / 1 056 |
+
+*Source : `network_effect.csv`. Sur 1 395 900 habitants, 74 972 loin d’un arrêt et 36 046 dans les groupes de désert.*
+
+Dans chacun des trois ensembles, 100 191 habitants vivent dans des carrés où un trajet s’allonge, à cause de la déviation de LI9. Ces chiffres comptent chaque habitant d’un carré, pas les personnes qui prendraient le bus : c’est le taux d’usage qui les transforme en minutes. Nous donnons tous les seuils parce que le seuil de 1 minute de la figure 5 a été choisi après avoir vu les chiffres.
+
+Le taux d’usage fixe l’ordre de grandeur. Au budget de 2 %, Run B donne 470 844 minutes-personnes nettes par an au taux d’usage mesuré bas (0,20 %), 1 494 187 au moyen (0,62 %) et 4 680 035 au haut (1,95 %).
+
+![Changements au réseau actuel à trois budgets](figures/network_changes.png)
+
+*Figure 5. Les lignes de bus actuelles (en gris) et les changements choisis par Run B à des budgets de 2 %, 5 % et 10 % des bus-km actuels (en orange), avec les carrés où le trajet moyen raccourcit. Un an, taux d’usage bas, croissance nulle. Le seuil de 1 minute des titres des panneaux a été choisi après avoir vu les chiffres ; le tableau ci-dessus donne tous les seuils. Source : `figures/network_changes.png`, script `scripts/11_network_effect.py` (branche `routes-report` ; légendes en anglais).*
+
+![Chaque détour candidat face aux quatre niveaux](figures/tradeoff.png)
+
+*Figure 6. Chacun des 37 détours candidats, aux trois taux d’usage mesurés : minutes perdues par les supporters sur tous les matchs, face à ses minutes nettes propres avec sa ligne du quotidien la plus forte, à 30 jours, 1 an et 5 ans, paramètres du cas principal par ailleurs (aucun bus en réserve). Les points au-dessus de zéro sont des détours qui seraient rentables si un bus en réserve existait et si les supporters acceptaient leurs minutes de plus ; les croix marquent ceux au-delà du plafond de 15 minutes. Run A, le niveau 3, Run B et l’approche habituelle sont tracés au plafond de 15 minutes. Source : `figures/tradeoff.png`, script `scripts/10_stress_test.py` (PR #45 ; légendes en anglais).*
 
 ## 7. Limites et prochaines étapes
 
@@ -213,8 +261,8 @@ Les trois scripts de score sont des premières versions versionnées. Ils ne son
 
 **Constats bloquants et où ils en sont.**
 
-1. *Le programme n’était pas entièrement spécifié pour le tracé direct* (une seule variable pour la navette et sa ligne du quotidien ; le critère 6 pouvait écarter un tracé direct qui n’économise rien). Corrigé dans les décisions : x et z sont séparés, l’approche habituelle est toujours réalisable et vaut 0, et aucun tracé direct n’est jamais écarté. Pas encore exécuté sur Tanger.
-2. *Le détour se voyait créditer les minutes de la ligne du quotidien, et Run B ne pouvait pas contenir cette ligne.* Corrigé dans les décisions : la ligne « navettes directes plus les mêmes lignes » est ajoutée, et Run B inclut les lignes de Run A exploitées séparément. Pas encore exécuté sur Tanger.
+1. *Le programme n’était pas entièrement spécifié pour le tracé direct* (une seule variable pour la navette et sa ligne du quotidien ; le critère 6 pouvait écarter un tracé direct qui n’économise rien). Corrigé dans les décisions : x et z sont séparés, l’approche habituelle est toujours réalisable et vaut 0, et aucun tracé direct n’est jamais écarté. Exécuté sur Tanger les 13 et 14 décembre (section 6).
+2. *Le détour se voyait créditer les minutes de la ligne du quotidien, et Run B ne pouvait pas contenir cette ligne.* Corrigé dans les décisions : la ligne « navettes directes plus les mêmes lignes » est ajoutée, et Run B inclut les lignes de Run A exploitées séparément. Exécuté sur Tanger les 13 et 14 décembre (section 6).
 3. *Les classes de déserts redessinaient surtout les zones et fixaient d’avance le nombre de déserts.* Corrigé : les déserts suivent la règle écrite de la section 3.4, zéro est admis, et les k-means sont une description (accord avec les zones 0,047).
 4. *Audit propre au ticket 03 : la limite de dépose au stade (180 bus par heure, aucune source trouvée) a été déduite de notre propre demande.* Elle couvre la pointe d’avant-match (169,9 bus par heure) mais pas la pointe d’après-match que mesure le ticket 11 (339,8). Selon les décisions, la dépose est un contrôle affiché pour l’ensemble du plan de jour de match, pas une contrainte sur les itinéraires. Depuis le 12 décembre, l’entrée vaut 350 et précise que c’est un ordre de grandeur affiché, pas une limite.
 
@@ -236,12 +284,28 @@ Les trois scripts de score sont des premières versions versionnées. Ils ne son
 
 - *Les données d’arrêts sont le réseau de l’ancien exploitant.* Les arrêts et les lignes ont été cartographiés par des bénévoles, surtout en octobre 2024, et sont étiquetés avec l’exploitant précédent, Alsa. Depuis décembre 2025, un nouvel exploitant fait circuler les bus ; 280 bus ont été achetés pour lui, contre 190 sous Alsa, et aucune liste de ses lignes n’est publique. Si des arrêts ont été ajoutés, moins d’habitants sont loin d’un arrêt que nous ne le comptons.
 - *Les points de prise en charge viennent de la Coupe d’Afrique 2025.* Six des 7 sont les points des navettes de 2025 (le portail de l’exploitant en montre quatre : gare, Corniche, Place de la Ligue arabe, route de Rabat ; Merkala vient d’un article de presse et Place Faro d’un autre) ; l’aéroport est notre ajout. Le point de la Place de la Ligue arabe est à 533 m du point d’embarquement de 2025 ; lequel des deux sert d’ancrage n’est pas tranché. On ne sait pas d’où partiront les supporters de la Coupe du monde, et aucune autre origine n’est testée.
-- *Stade et matchs.* Nous prenons la capacité brute, 75 600 places, et supposons chaque place occupée, ce qui surestime les supporters et ce qu’un détour leur coûte. La FIFA n’a pas publié le nombre de matchs par stade ; nous utilisons 9, le plus qu’un stade accueille en 2026, avec 5 et 7 comme autres valeurs (les minutes perdues par les supporters seraient inférieures de 44 % ou 22 %). La fenêtre de sortie après le match est de 90 minutes, la durée de l’horaire de 2025 et la plus longue possible. Les paramètres des itinéraires n’utilisent que 90 minutes ; le cas de 60 minutes n’a pas été exécuté. Une fenêtre plus longue demande moins de bus à la pointe, donc ce choix pousse vers moins de bus supplémentaires et fait paraître les détours moins coûteux en bus qu’ils ne le sont peut-être. Les deux parkings relais avaient 600 places chacun en 2025 ; nos scénarios y font passer de 2 300 à 20 400 supporters en navette par match, ce qui, au-delà d’environ 4 000, demande plus de stationnement qu’il n’en existait.
+- *Stade et matchs.* Nous prenons la capacité brute, 75 600 places, et supposons chaque place occupée, ce qui surestime les supporters et ce qu’un détour leur coûte. La FIFA n’a pas publié le nombre de matchs par stade ; nous utilisons 9, le plus qu’un stade accueille en 2026, avec 5 et 7 comme autres valeurs (les minutes perdues par les supporters seraient inférieures de 44 % ou 22 %). La fenêtre de sortie après le match est de 90 minutes, la durée de l’horaire de 2025 et la plus longue possible. Le cas principal des itinéraires utilise 90 minutes ; 60 minutes est l’un des 28 cas d’itinéraires, où les navettes directes seules demandent 509 bus après un match. Une fenêtre plus longue demande moins de bus à la pointe, donc ce choix pousse vers moins de bus supplémentaires et fait paraître les détours moins coûteux en bus qu’ils ne le sont peut-être. Les deux parkings relais avaient 600 places chacun en 2025 ; nos scénarios y font passer de 2 300 à 20 400 supporters en navette par match, ce qui, au-delà d’environ 4 000, demande plus de stationnement qu’il n’en existait.
 - *Croissance du bâti.* Les époques 2015 et 2020 de GHSL sont modélisées à partir d’images dont la dernière date de 2018, donc les constructions postérieures à 2018 ne sont pas vues. Cela compte surtout à Gueznaia et Laaouama. La croissance du bâti par hexagone est un rapport sur une petite base dans 165 des 367 hexagones (moins de 1 % de bâti en 2015).
 - *Le plus grand groupe de désert repose sur un seul hexagone.* D1 (18 743 habitants) dépend d’un hexagone voisin de la zone industrielle de Gueznaia comptant 12 621 habitants, 35 % de tous les habitants des déserts. Ses habitants de la grille sont multipliés par 3,72 pour atteindre le total communal du HCP après retrait des zones industrielles. La règle des déserts n’a pas été réexécutée sous le second motif de population.
 - *Petites règles qui penchent dans le même sens.* Les arrêts des nouvelles lignes seraient placés là où ils atteignent le plus d’habitants alors que la vitesse des bus est une moyenne fixe, donc des arrêts supplémentaires ne coûtent aucun temps. L’attente vaut la moitié du temps entre deux bus sur toutes les lignes, ce qui surestime l’attente sur les lignes peu fréquentes.
 - *Les ajouts de 2030 sont nos tracés.* Le corridor de BHNS fait 20,7 km contre 22 km annoncés ; 49 % de sa longueur est sur les quatre rues que nomme l’annonce, le reste est notre liaison par plus court chemin, et les stations sont à intervalles égaux. La ligne 19 est tracée avec 55 arrêts contre 26 dans l’étude, supposée circuler en 2030 bien que l’exploitant ait changé, et sa partie ouest double probablement la ligne cartographiée LI19. La ligne 19 passe à 1 034 m du terminal de l’aéroport ; le test de 500 m du ticket a été modifié après avoir vu le résultat, en une mesure enregistrée qui ne bloque qu’au-delà de 1 500 m. Ses 445 m du stade ne sont pas indépendants de la façon dont nous avons placé le tracé. Le cas « BHNS non construit » n’est donné que par la ligne des arrêts actuels. Les lignes LI5 et LI8 ont un dernier arrêt erroné dans OpenStreetMap ; leurs longueurs et leurs terminus dans nos tables sont faux.
 - *Variables des hexagones.* « Lignes à moins de 500 m » est compté depuis le centre de l’hexagone sur les arrêts actuels, alors que le temps de marche utilise les arrêts 2030. Une valeur de 0 ne veut pas dire aucun bus à proximité : 52 % des habitants de ces hexagones sont à moins de 10 minutes d’un arrêt. Le temps de marche d’un hexagone est une moyenne sur ses habitants, pas un nombre d’habitants loin d’un arrêt.
+
+**Limites des résultats d’itinéraires** (les audits des tickets 10 à 13 et les décisions du 14 décembre).
+
+- Les 28 cas à une hypothèse à la fois n’avaient aucun détour à choisir : aucun bus en réserve dans 26 d’entre eux, et les limites par itinéraire dans les deux autres. Seuls les 8 cas combinés présentent un détour au programme.
+- Le cas principal cumule la valeur prudente de chaque hypothèse (taux d’usage mesuré le plus bas, croissance nulle, aucun bus en réserve). Les cas de stabilité changent une valeur à la fois, plus les 8 cas combinés.
+- Run A ne peut jamais dépasser le niveau 3, par construction : le modèle ne donne au détour aucun avantage propre (pas de flotte partagée, pas d’arrêt qui n’existe que parce que la navette est passée). Nous donnons l’écart comme le prix de lier une ligne à une navette, pas comme un résultat.
+- L’objectif ne compte que des minutes. Les bus-km n’entrent que par la limite de budget, donc une ligne qui économise peu de minutes circule si le budget le permet.
+- 608 des 1 576 déviations candidates sont chiffrées à 0 bus-km de plus et 0 minute perdue par les voyageurs, et les deux déviations de Run B au budget de 2 % en font partie. Les voyageurs qui montent à un arrêt supprimé par une déviation ne sont pas comptés dans la perte. Les minutes des déviations ne sont fiables dans aucun sens. Run B est le plus que le programme trouve parmi nos candidats, pas une borne supérieure de ce que la ville pourrait faire.
+- Une ligne nouvelle ou un prolongement ne peut que raccourcir des trajets dans ce modèle : il s’ajoute au réseau actuel et aucun bus n’est retiré d’une autre ligne. Que ses minutes soient positives n’est pas un résultat ; seule leur taille l’est.
+- Le test « peut-il dire oui » (taux d’usage fixé à 1, 20 % de bus en réserve, plafond de 15 minutes) choisit un détour sur 5 ans seulement, aucun sur 30 jours ni sur 1 an. Sa règle de réussite, un détour à au moins un horizon, a été fixée après que le résultat était connu.
+- Sous la définition « urban » des arrêts du ticket 12, les lignes régionales prolongées ou déviées gardent des arrêts que les lignes actuelles n’ont pas. C’est une erreur connue ; ce cas n’est utilisé dans aucune phrase.
+- Les navettes directes seules demandent 340 bus après un match dans le cas principal, contre 280 achetés. Cela suppose 89 voyageurs par bus, la moyenne de 2018-2019 ; à 118, ce serait 256.
+- La réserve de bus des cas combinés est une part des bus dont les navettes directes ont besoin, qui comprennent une pause de 10 minutes à chaque terminus, notre propre choix.
+- Là où un aller-retour dure plus que la fenêtre de sortie, la formule compte quand même au détour des bus de plus en proportion de sa longueur. Cela surestime le coût en bus des détours.
+- Les comptes de « qui en bénéficie » sont des habitants de carrés de 100 m, pas des usagers du bus, et reposent sur la même grille de population que les sections 4 et 5.
+- Les identifiants des lignes du quotidien du ticket 10 ne sont pas stables d’une exécution à l’autre ; les 5 881 lignes sont celles de l’exécution du 13 décembre.
 
 **Ce qu’une personne doit confirmer avant que ces résultats soient définitifs.**
 
@@ -250,11 +314,11 @@ Les trois scripts de score sont des premières versions versionnées. Ils ne son
 - Les coordonnées des 12 points d’ancrage sur deux sources chacune, la source pour Place Faro, et la valeur de dépose du constat bloquant 4.
 - Les 33 constats marqués « à corriger avant la remise ».
 
-**Prochaines étapes.** Évaluer les itinéraires (tickets 11 à 13) sur les tables réelles et donner les cinq niveaux pour chaque plafond de détour et chaque horizon ; ajouter le cas des zones industrielles à la table de sensibilité ; faire relire ce qui a été fusionné par un membre de l’équipe et faire lire l’imagerie.
+**Prochaines étapes.** Faire relire les quatre pull requests d’itinéraires (#42 à #45) par un membre de l’équipe et corriger le cas « urban » du ticket 12 ; chiffrer les déviations qui ne coûtent aujourd’hui rien ; ajouter le cas des zones industrielles à la table de sensibilité ; faire relire ce qui a été fusionné par un membre de l’équipe et faire lire l’imagerie.
 
 ## 8. Reproductibilité
 
-Avec Python 3.11 et `uv`. Sur `main`, `run_all.py` exécute les scripts 00 à 07 (depuis le 13 décembre, à la fusion des PR #32 à #37 et #39) :
+Avec Python 3.11 et `uv`. Sur `main`, `run_all.py` exécute les scripts 00 à 07 (depuis le 13 décembre, à la fusion des PR #32 à #37 et #39). Il exécutera aussi les scripts d’itinéraires une fois les pull requests #42 à #45 fusionnées :
 
 ```bash
 uv sync
@@ -264,5 +328,5 @@ uv run python scripts/check_repo.py     # paramètres, fichier HCP, aucune donn�
 
 - Chaque valeur incertaine est dans `config/assumptions.yaml`, avec son rôle, son unité, sa justification et ses autres valeurs ; chaque jeu de données est dans `config/sources.yaml` avec son lien, sa licence et sa date d’extraction. Les fichiers de données ne sont pas versionnés, sauf le fichier HCP ; les scripts téléchargent ce dont ils ont besoin.
 - Chaque script vérifie ses propres tests de fusion et s’arrête avec un message clair si l’un d’eux échoue. Le script d’accès à pied s’exécute en environ 11 secondes.
-- Scripts : `00_boundaries.py`, `01_hcp_tables.py`, `02_bus_network.py`, `03_population_grid.py`, `03b_bus_network_2030.py`, `04_walk_access.py`, `05_hexagons.py`, `06_deserts.py`, `06b_deserts_map.py`, `07_routes.py` ; les scripts de score `08_matchday_score.py` à `10_stress_test.py` sont sur leurs branches de construction.
-- Les résultats de ce rapport viennent des branches `walk-access` (PR #34), `hexagons` (PR #35), `bus-network-2030` (PR #33), `anchors` (PR #32), `deserts` (PR #36), `deserts-map` (PR #37) et `audit` (PR #31), exécutées sur les données réelles le 8 décembre 2026 et fusionnées dans `main` le 13 décembre.
+- Scripts : `00_boundaries.py`, `01_hcp_tables.py`, `02_bus_network.py`, `03_population_grid.py`, `03b_bus_network_2030.py`, `04_walk_access.py`, `05_hexagons.py`, `06_deserts.py`, `06b_deserts_map.py`, `07_routes.py`. Les scripts d’itinéraires `08_matchday_score.py`, `09_daily_score.py`, `10_stress_test.py` et `11_network_effect.py` sont sur les branches des pull requests #42 à #45 (`routes-direct-lines`, `matchday-score`, `daily-score`, `route-evaluation`) et sur `routes-report`. Le script 10 demande environ 50 minutes et 16 Go de mémoire la première fois, et environ 14 minutes quand les programmes résolus sont gardés sur disque (`ROUTE_EVAL_STORE`).
+- Les résultats de ce rapport viennent des branches `walk-access` (PR #34), `hexagons` (PR #35), `bus-network-2030` (PR #33), `anchors` (PR #32), `deserts` (PR #36), `deserts-map` (PR #37) et `audit` (PR #31), exécutées sur les données réelles le 8 décembre 2026 et fusionnées dans `main` le 13 décembre. Les résultats d’itinéraires de la section 6 viennent de l’exécution du 14 décembre (02 h 56 à 03 h 10, commit `710ee03` sur `route-evaluation`) et de `scripts/11_network_effect.py`.

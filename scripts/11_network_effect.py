@@ -531,7 +531,7 @@ if len(bent):
     fig.text(
         0.01, 0.008,
         "A joint case, not the headline: in the headline case (no spare bus) no detour can be "
-        "chosen. The line run with the shuttle left direct saves residents the same minutes. "
+        "chosen.\nThe line run with the shuttle left direct saves residents the same minutes. "
         "Squares count their residents, not users. © OpenStreetMap contributors (ODbL).",
         fontsize=8, color="#444444",
     )  # fmt: skip

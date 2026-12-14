@@ -40,9 +40,10 @@ and the programme grows with the rows of savings_by_cell, not with their square.
 journey) are charged whole to the line that causes them: nobody can choose to ignore them.
 
 Levels: usual (every shuttle direct, no everyday line: 0), run_a, direct_plus_lines (every shuttle
-direct, the same everyday lines as Run A without the link to the shuttle: what the detour
-itself adds is run_a - direct_plus_lines), run_b (direct shuttles; Run A's everyday lines run
-separately, plus separate lines, extensions and reroutes).
+direct, the same everyday lines as Run A without the link to the shuttle; run_a -
+direct_plus_lines is the price of tying a line to a shuttle and cannot be positive), run_b
+(direct shuttles; Run A's everyday lines run separately, plus separate lines, extensions and
+reroutes).
 
 Every number that changes a result comes from config/assumptions.yaml; see the notes of each
 function for the choices the ticket leaves open.
@@ -53,6 +54,7 @@ import json
 import multiprocessing
 import os
 import re
+import sys
 import time
 from itertools import combinations, product
 from pathlib import Path
@@ -71,6 +73,24 @@ from scipy.sparse import coo_matrix, vstack
 from common import FIGURES, PROCESSED, RAW, load_config
 
 started = time.time()
+
+
+class _KeepPrinted:
+    """Writes to the terminal and keeps every printed line, so the forbidden-word test (ruling
+    26) scans what the script printed, not only its sentences."""
+
+    def __init__(self, out):
+        self.out, self.parts = out, []
+
+    def write(self, text):
+        self.parts.append(text)
+        return self.out.write(text)
+
+    def flush(self):
+        self.out.flush()
+
+
+PRINTED = sys.stdout = _KeepPrinted(sys.stdout)
 tangier = load_config()
 A = load_config("assumptions")
 METRIC = tangier["crs"]["metric"]
@@ -90,7 +110,6 @@ AT_CAP_MINUTES = 0.5  # ruling E: a chosen detour within 0.5 minute of the cap i
 SHARED_KM_TOLERANCE_M = (
     25  # criterion 11 only (reported, never scored): paths this close share a street
 )
-TRADEOFF_STEPS = 6  # the curve of the chart has this many levels above 0 (drawing, not a result)
 TOL = 1e-6  # relative tolerance of the checks that recompute a value from the inputs
 FORBIDDEN_WORDS = ("served", "riders", "wins", "best", "optimal", "worst")  # ruling 20 adds "worst"
 NO_DETOUR_SENTENCE = "no detour is worth its cost under these limits"
@@ -576,12 +595,43 @@ def make_cases():
     return cases
 
 
+def make_joint_cases():
+    """Ruling 22: fleet_slack_share 0.1 crossed with the three uptakes and the three timing rules
+    (the headline timing, bus_speed_main_road_kmh = 0, bus_speed_matchday_kmh = 15), without the
+    one that already exists (fleet_slack_share = 0.1 alone). Every other entry at its headline
+    value. Named by the changed entries joined with " + "."""
+    timings = [{}, {"bus_speed_main_road_kmh": 0}, {"bus_speed_matchday_kmh": 15}]
+    joint = []
+    for timing in timings:
+        for level in UPTAKE_LEVELS:
+            changed = {"fleet_slack_share": 0.1, **timing}
+            if level != UPTAKE_LEVELS[0]:
+                changed["uptake"] = level
+            if len(changed) == 1:
+                continue  # fleet_slack_share = 0.1 alone is one of the 28 cases
+            for k, v in changed.items():
+                if k != "uptake" and fkey(v) == fkey(BASE[k]):
+                    stop(f"joint case: {k} = {v} is the headline value")
+                if k != "uptake" and fkey(v) not in {fkey(x) for x in values_of(k)}:
+                    stop(f"joint case: {k} = {v} is not a value of config/assumptions.yaml")
+            name = " + ".join(f"{k}={v}" for k, v in changed.items())
+            joint.append({"case_id": name, **BASE, **changed})
+    return joint
+
+
 CASES = make_cases()
 N_CASES = len(CASES)
+JOINT_CASES = make_joint_cases()
+JOINT_IDS = [c["case_id"] for c in JOINT_CASES]
+ALL_CASES = CASES + JOINT_CASES
 print(
     f"  N = {N_CASES} cases (the headline case, one assumption at a time, three named cases) "
     f"x {len(CAPS)} detour caps x {len(HORIZONS)} horizons = {N_CASES * len(CAPS) * len(HORIZONS)} "
     f"solves per level"
+)
+print(
+    f"  and {len(JOINT_CASES)} joint cases (ruling 22), reported apart and never counted in the "
+    f"{N_CASES}: {JOINT_IDS}"
 )
 print("  the second population pattern does not exist (no ticket provides it): not run")
 
@@ -1181,7 +1231,7 @@ class Case:
             "fans_minutes_lost": fans_lost,
             "passengers_minutes_lost": passengers,
             "net_minutes": saved - fans_lost - passengers,
-            "net_minutes_if_lines_stop": -fans_lost,
+            "net_minutes_if_lines_stop": 0.0 - fans_lost,  # never -0 (ruling 26)
             "buses_post_match": buses,
             "stadium_buses_per_hour": float(chosen["stadium_buses_per_hour"].sum()),
             "clearance_minutes": float(chosen["fans_on_route"].sum()) / per_hour * 60
@@ -1202,7 +1252,8 @@ class Case:
             "slack_detour_cap": float((cap - detours["extra"]).min()) if len(detours) else np.nan,
             "at_cap": bool(len(detours) and ((cap - detours["extra"]) <= AT_CAP_MINUTES).any()),
             "max_changes_per_line": int(changes.max()) if len(changes) else 0,
-            "payback_days": fans_lost / gain if gain > 0 else np.nan,
+            # empty, not 0, when no detour is picked (ruling 26)
+            "payback_days": fans_lost / gain if len(detours) and gain > 0 else np.nan,
         }
 
 
@@ -1327,7 +1378,7 @@ print("Solving every case (this is the long step)", flush=True)
 # depend on the order or on which core solved them.
 prefetched = {}
 JOBS = []
-for case in CASES:
+for case in ALL_CASES:
     cd = prefetched[case["case_id"]] = Case(case)
     seen = set()
     for H in HORIZONS:
@@ -1393,7 +1444,7 @@ def run_jobs(first=None):
 
 
 run_jobs(first="run_b")
-for n_done, case in enumerate(CASES, start=1):
+for n_done, case in enumerate(ALL_CASES, start=1):
     cd = prefetched[case["case_id"]]
     case_info[cd.id] = cd
     for H in HORIZONS:
@@ -1416,7 +1467,10 @@ for n_done, case in enumerate(CASES, start=1):
                 ev["justified_today"],
             )
             evaluation_parts.append(ev)
-    print(f"  case {n_done}/{N_CASES} {cd.id}: done ({time.time() - t_solve:.0f} s)", flush=True)
+    print(
+        f"  case {n_done}/{len(ALL_CASES)} {cd.id}: done ({time.time() - t_solve:.0f} s)",
+        flush=True,
+    )
 evaluation = pd.concat(evaluation_parts, ignore_index=True)
 print(f"All cases solved in {time.time() - t_solve:.0f} s", flush=True)
 
@@ -1509,6 +1563,10 @@ for (case_id, cap, H), result in solutions.items():
             "horizon_days": H,
             "net_minutes": desc["net_minutes"] if kept else desc["net_minutes_if_lines_stop"],
             "residents_minutes_saved": desc["residents_minutes_saved"] if kept else 0.0,
+            "residents_minutes_saved_gross": desc["residents_minutes_saved_gross"] if kept else 0.0,
+            "residents_minutes_lost_longer_journeys": desc["residents_minutes_lost_longer_journeys"]
+            if kept
+            else 0.0,
             "fans_minutes_lost": desc["fans_minutes_lost"],
             "passengers_minutes_lost": desc["passengers_minutes_lost"] if kept else 0.0,
             "matchday_buses": desc["buses_post_match"],
@@ -1543,16 +1601,19 @@ for run_name, level in (("run_a", "run_a"), ("run_b", "run_b")):
             same_flags[case["case_id"]] = same
             if not same:
                 changed.append(case["case_id"])
-        x_same = sum(same_flags.values())
-        for case in CASES:
+        x_same = sum(same_flags.values())  # the 28 one-at-a-time cases only (ruling 22)
+        for case in ALL_CASES:
             desc = solutions[(case["case_id"], cap, H)][level][0]
+            pick = set(desc["shuttle_ids"] + desc["line_ids"])
             rows_rob.append(
                 {
                     "run": run_name,
                     "case_id": case["case_id"],
                     "detour_cap_minutes": cap,
                     "horizon_days": H,
-                    "pick_changes": not same_flags[case["case_id"]],
+                    "pick_changes": pick != head_pick
+                    if case["case_id"] in JOINT_IDS
+                    else not same_flags[case["case_id"]],
                     "pick": ";".join(desc["shuttle_ids"] + desc["line_ids"]),
                     "net_minutes": desc["net_minutes"],
                     "headline_pick": ";".join(head_desc["shuttle_ids"] + head_desc["line_ids"]),
@@ -1566,6 +1627,62 @@ for run_name, level in (("run_a", "run_a"), ("run_b", "run_b")):
 robustness = pd.DataFrame(rows_rob)
 robustness.to_csv(PROCESSED / "route_robustness.csv", index=False, encoding="utf-8")
 
+
+# detour_availability.csv (ruling 23): how many detours the programme could choose
+def availability(cd, shf, cap, a_desc):
+    det = shf[~shf["is_direct"]]
+    direct_b = shf[shf["is_direct"]].set_index("pickup")["b"]
+    extra_b = det["b"].to_numpy(float) - det["pickup"].map(direct_b).to_numpy(float)
+    within = (det["extra"] <= cap + 1e-9).to_numpy()
+    justified = det["justified"].to_numpy(bool)
+    allowed = within & justified
+    slack_buses = cd.fleet_limit - cd.direct_buses
+    fits = allowed & (extra_b <= slack_buses + 1e-9)
+    near = det.sort_values(["net", "route_id"], ascending=[False, True]).head(1)
+    return {
+        "detours_in_candidate_set": len(det),
+        "detours_within_cap": int(within.sum()),
+        "detours_justified_today": int(justified.sum()),
+        "detours_allowed": int(allowed.sum()),
+        "detours_allowed_fitting_fleet": int(fits.sum()),
+        "detours_chosen": int(a_desc["n_detours"]),
+        "fleet_slack_buses": slack_buses,
+        "smallest_extra_buses_of_a_detour": float(extra_b.min()) if len(det) else np.nan,
+        "nearest_detour_route_id": near["route_id"].iloc[0] if len(near) else "",
+        "nearest_detour_minutes_per_fan": float(near["extra"].iloc[0]) if len(near) else np.nan,
+        "nearest_detour_own_net_minutes": float(near["net"].iloc[0]) if len(near) else np.nan,
+        "nearest_detour_line_id": near["line"].iloc[0] if len(near) else "",
+    }
+
+
+rows_av = []
+for (case_id, cap, H), result in solutions.items():
+    cd = case_info[case_id]
+    shf = cd.figures(H)[1]
+    rows_av.append(
+        {
+            "case_id": case_id,
+            "joint_case": case_id in JOINT_IDS,
+            "detour_cap_minutes": cap,
+            "horizon_days": H,
+            **availability(cd, shf, cap, result["run_a"][0]),
+            **settings_of(cd),
+        }
+    )
+detour_av = pd.DataFrame(rows_av)
+detour_av.to_csv(PROCESSED / "detour_availability.csv", index=False, encoding="utf-8")
+print("  detour_availability.csv: how many detours Run A could choose (ruling 23), totals:")
+for joint, part in detour_av.groupby("joint_case"):
+    label = f"{len(JOINT_IDS)} joint cases" if joint else f"{N_CASES} one-at-a-time cases"
+    print(
+        f"    {label}, {len(part)} solves: detours in the set {part['detours_in_candidate_set'].sum()}, "
+        f"within the cap {part['detours_within_cap'].sum()}, justified today "
+        f"{part['detours_justified_today'].sum()}, allowed (both) {part['detours_allowed'].sum()}, "
+        f"allowed and fitting the fleet on their own {part['detours_allowed_fitting_fleet'].sum()}, "
+        f"chosen {part['detours_chosen'].sum()}; solves with at least one detour available to "
+        f"choose: {int((part['detours_allowed_fitting_fleet'] > 0).sum())} of {len(part)}"
+    )
+
 evaluation_out = evaluation.drop(columns=["is_direct"])[EVAL_COLUMNS]
 evaluation_out.to_csv(PROCESSED / "route_evaluation.csv", index=False, encoding="utf-8")
 print(
@@ -1573,80 +1690,103 @@ print(
     f"run_a_vs_run_b.csv {len(run_a_vs_run_b)} rows, route_robustness.csv {len(robustness)} rows"
 )
 
-# ================================================================ the trade-off curve
-print("The trade-off curve", flush=True)
-slack_max = max(values_of("fleet_slack_share"))
-CURVE_CASES = [HEAD_CASE, f"fleet_slack_share={slack_max}"]
-curve = {}
-JOBS = []  # the programmes of the curve, solved on all cores before the serial loop below
-for case_id in CURVE_CASES:
-    if case_id not in case_info:
-        continue
-    cd = case_info[case_id]
-    for H in HORIZONS:
-        L, shf = cd.figures(H)
-        for cap in CAPS:
-            allowed = shf[cd.limits(shf, cap) > 0]
-            f_max = float(allowed.groupby("pickup")["f"].max().sum())
-            for k in range(TRADEOFF_STEPS + 1):
-                JOBS.append((cd, "run_a", shf, cap, H, f_max * k / TRADEOFF_STEPS + 1e-6))
-run_jobs()
-for case_id in CURVE_CASES:
-    if case_id not in case_info:
-        continue
-    cd = case_info[case_id]
-    for H in HORIZONS:
-        L, shf = cd.figures(H)
-        for cap in CAPS:
-            ub = cd.limits(shf, cap)
-            allowed = shf[ub > 0]
-            f_max = float(allowed.groupby("pickup")["f"].max().sum())
-            points = []
-            for k in range(TRADEOFF_STEPS + 1):
-                limit = f_max * k / TRADEOFF_STEPS
-                rows, lines_idx, struct = cd.solve("run_a", shf, cap, H, fans_cap=limit + 1e-6)
-                d = cd.describe("run_a", shf, rows, lines_idx, struct, cap, H)
-                points.append((d["fans_minutes_lost"], d["net_minutes"]))
-            curve[(case_id, cap, H)] = points
-fig, axes = plt.subplots(
-    len(CURVE_CASES),
-    len(HORIZONS),
-    figsize=(5.0 * len(HORIZONS), 3.8 * len(CURVE_CASES)),
-    squeeze=False,
-)
-colors = {5.0: "#1b9e77", 10.0: "#d95f02", 15.0: "#7570b3"}
-for r_i, case_id in enumerate(CURVE_CASES):
-    for c_i, H in enumerate(HORIZONS):
-        ax = axes[r_i][c_i]
-        for cap in CAPS:
-            pts = curve.get((case_id, cap, H))
-            if not pts:
-                continue
-            xs, ys = zip(*pts, strict=True)
-            ax.plot(
-                xs, ys, "-o", ms=3, color=colors.get(cap), label=f"Run A, detour cap {cap:g} min"
-            )
-            chosen = solutions[(case_id, cap, H)]["run_a"][0]
-            ax.plot(chosen["fans_minutes_lost"], chosen["net_minutes"], "*", ms=14, color=colors.get(cap),
-                    mec="black", label="point the net objective picks" if cap == CAPS[0] else None)  # fmt: skip
-        b = solutions[(case_id, CAPS[0], H)]["run_b"][0]
-        ax.plot(0, b["net_minutes"], "s", ms=9, color="black", label="Run B (ceiling)")
-        ax.plot(0, 0, "D", ms=8, color="grey", label="usual approach")
-        ax.axhline(0, color="grey", lw=0.5)
-        ax.set_title(f"{case_id}, horizon {H:g} days", fontsize=9)
-        ax.set_xlabel("Fans' minutes lost over all matches (person-minutes)", fontsize=8)
-        ax.set_ylabel("Net minutes over the horizon (person-minutes)", fontsize=8)
-        ax.tick_params(labelsize=7)
-        if r_i == 0 and c_i == 0:
-            ax.legend(fontsize=6, loc="best")
+# ================================================================ the figure
+# Audit finding 5: no detour is allowed in the headline, so a curve of Run A is one point. The
+# figure draws what was measured instead: every candidate detour as a point (fans' minutes lost,
+# its own net minutes with its strongest line), at the three uptakes, headline settings otherwise,
+# next to the four levels of the headline case.
+print("The figure: every candidate detour against the four levels", flush=True)
+FIG_CASES = [(HEAD_CASE, "low")] + [(f"uptake={u}", u) for u in UPTAKE_LEVELS[1:]]
+uptake_colors = {"low": "#1b9e77", "middle": "#d95f02", "high": "#7570b3"}
+cap_max = max(CAPS)
+fig, axes = plt.subplots(1, len(HORIZONS), figsize=(5.4 * len(HORIZONS), 4.6), squeeze=False)
+for c_i, H in enumerate(HORIZONS):
+    ax = axes[0][c_i]
+    for case_id, level in FIG_CASES:
+        cd = case_info[case_id]
+        shf = cd.figures(H)[1]
+        det = shf[~shf["is_direct"]]
+        direct_b = shf[shf["is_direct"]].set_index("pickup")["b"]
+        extra_b = det["b"] - det["pickup"].map(direct_b)
+        slack = cd.fleet_limit - cd.direct_buses
+        groups = (
+            ("within the cap, fits the fleet", (det["extra"] <= cap_max) & (extra_b <= slack), "o"),
+            (
+                "within the cap, needs extra buses",
+                (det["extra"] <= cap_max) & (extra_b > slack),
+                "^",
+            ),
+            (f"above the {cap_max:g}-minute cap", det["extra"] > cap_max, "x"),
+        )
+        for g_name, mask, marker in groups:
+            part = det[mask.to_numpy()]
+            if len(part):
+                ax.scatter(part["f"], part["net"], marker=marker, s=22, color=uptake_colors[level],
+                           label=f"detour, uptake {level} ({cd.uptake:.4f}): {g_name}")  # fmt: skip
+    res = solutions[(HEAD_CASE, cap_max, H)]
+    a, dpl, b = res["run_a"][0], res["direct_plus_lines"][0], res["run_b"][0]
+    ax.plot(a["fans_minutes_lost"], a["net_minutes"], "*", ms=14, color="gold", mec="black",
+            label="Run A, the point the net objective picks (low uptake)")  # fmt: skip
+    ax.plot(dpl["fans_minutes_lost"], dpl["net_minutes"], "P", ms=9, color="white", mec="black",
+            label="direct_plus_lines (low uptake)")  # fmt: skip
+    ax.plot(b["fans_minutes_lost"], b["net_minutes"], "s", ms=9, color="black",
+            label="Run B, ceiling (low uptake)")  # fmt: skip
+    ax.plot(0, 0, "D", ms=8, color="grey", label="usual approach (0)")
+    ax.axhline(0, color="grey", lw=0.5)
+    ax.set_title(f"Horizon {H:g} days", fontsize=9)
+    ax.set_xlabel("Fans' minutes lost over all matches (person-minutes)", fontsize=8)
+    ax.set_ylabel(
+        "Net minutes over the horizon, detour with its strongest line (person-minutes)", fontsize=8
+    )
+    ax.tick_params(labelsize=7)
+    if c_i == 0:
+        ax.legend(fontsize=5.5, loc="lower left")
 FIGURES.mkdir(exist_ok=True)
-fig.suptitle("Trade-off of Run A: net minutes against fans' minutes lost, low uptake", fontsize=10)
+n_head_av = int(
+    detour_av.loc[detour_av["case_id"] == HEAD_CASE, "detours_allowed_fitting_fleet"].sum()
+)
+FIG_NOTE = (
+    "No detour can be chosen in the headline case under any cap or horizon, so Run A is one point."
+    if n_head_av == 0
+    else "Some detours can be chosen in the headline case."
+)
+fig.suptitle(
+    "Each candidate detour: fans' minutes lost against its own net minutes, three measured uptakes, "
+    f"headline settings otherwise (no spare bus). {FIG_NOTE} Levels at the {cap_max:g}-minute cap.",
+    fontsize=8,
+)
 fig.tight_layout()
 fig.savefig(FIGURES / "tradeoff.png", dpi=130)
 plt.close(fig)
-print("  figures/tradeoff.png written")
+print(
+    "  figures/tradeoff.png written: every candidate detour as a point at the three uptakes, and "
+    f"the four levels of the headline case. {FIG_NOTE}"
+)
+
 
 # ================================================================ headline sentences
+def num(value):
+    """A number for a sentence: thousands separated, no decimals, and never "-0" (ruling 26)."""
+    text = f"{value:,.0f}"
+    return "0" if text == "-0" else text
+
+
+def stability_counts(cap, H):
+    """Ruling 26: over the one-at-a-time cases, the number with every shuttle direct, the number
+    with a detour available to choose, and the number whose everyday lines are the headline's."""
+    head_lines = set(solutions[(HEAD_CASE, cap, H)]["run_a"][0]["line_ids"])
+    x = y = z = 0
+    for case in CASES:
+        desc = solutions[(case["case_id"], cap, H)]["run_a"][0]
+        x += desc["n_detours"] == 0
+        av_row = detour_av[(detour_av["case_id"] == case["case_id"])
+                           & (detour_av["detour_cap_minutes"] == cap) & (detour_av["horizon_days"] == H)]  # fmt: skip
+        y += int(av_row["detours_allowed_fitting_fleet"].iloc[0]) > 0
+        reference = head_lines - airport_routes if case["variant"] == "no_airport" else head_lines
+        z += set(desc["line_ids"]) == reference
+    return int(x), int(y), int(z)
+
+
 print("\nHeadline sentences (headline case, low measured uptake)", flush=True)
 headlines = []
 hd = case_info[HEAD_CASE]
@@ -1677,27 +1817,46 @@ for cap, H in product(CAPS, HORIZONS):
         if b["residents_minutes_saved"] > a["residents_minutes_saved"]
         else "fewer or the same number of"
     )
-    same_pick = int(
-        robustness[(robustness["run"] == "run_a") & (robustness["detour_cap_minutes"] == cap)
-                   & (robustness["horizon_days"] == H)]["cases_same_pick"].iloc[0]
-    )  # fmt: skip
+    av = detour_av[
+        (detour_av["case_id"] == HEAD_CASE) & (detour_av["detour_cap_minutes"] == cap)
+        & (detour_av["horizon_days"] == H)
+    ].iloc[0]  # fmt: skip
+    x_direct, y_avail, z_lines = stability_counts(cap, H)
+    if len(detours) == 0:
+        if int(av["detours_allowed_fitting_fleet"]) == 0:
+            # finding 1: the limits removed every detour before the programme chose
+            body = "no detour is picked, and none could be chosen under these limits"
+        tie = (
+            f"Run A may only run lines on the paths of the shuttles it picks; with every shuttle "
+            f"direct this costs {num(dpl['net_minutes'] - a['net_minutes'])} person-minutes "
+            f"against running the strongest lines freely (direct_plus_lines)."
+        )
+    else:
+        tie = (
+            f"direct_plus_lines (every shuttle direct, the lines not tied to a shuttle) nets "
+            f"{num(dpl['net_minutes'])}; Run A minus direct_plus_lines: "
+            f"{num(a['net_minutes'] - dpl['net_minutes'])}."
+        )
     text = (
         f"{pay}. At the low measured uptake ({hd.uptake:.3f}), if fans accept at most {cap:g} extra "
-        f"minutes per match, over {H:g} days: {body}. Run A with its lines kept nets "
-        f"{a['net_minutes']:,.0f} person-minutes against the usual approach and "
-        f"{a['net_minutes_if_lines_stop']:,.0f} if the lines stop after the tournament; "
-        f"it saves residents {a['residents_minutes_saved']:,.0f} minutes. The same lines without "
-        f"detouring the shuttles net {dpl['net_minutes']:,.0f}, so the detour itself adds "
-        f"{a['net_minutes'] - dpl['net_minutes']:,.0f}. Run B, the ceiling, reaches {better} residents' "
-        f"minutes ({b['residents_minutes_saved']:,.0f}) for {b['everyday_cost']:,.0f} bus-km a year "
-        f"(Run A: {a['everyday_cost']:,.0f}). Same pick in {same_pick} of {N_CASES} cases."
+        f"minutes per match, over {H:g} days: {body}; detours available to choose (within the "
+        f"cap, justified today and fitting the fleet on their own): "
+        f"{int(av['detours_allowed_fitting_fleet'])} of {int(av['detours_in_candidate_set'])}. "
+        f"Run A with its lines kept nets {num(a['net_minutes'])} person-minutes against the usual "
+        f"approach and {num(a['net_minutes_if_lines_stop'])} if the lines stop after the "
+        f"tournament; it saves residents {num(a['residents_minutes_saved'])} minutes. {tie} "
+        f"Run B, the ceiling, reaches {better} residents' minutes "
+        f"({num(b['residents_minutes_saved'])}) for {num(b['everyday_cost'])} bus-km a year "
+        f"(Run A: {num(a['everyday_cost'])}). Over the {N_CASES} one-at-a-time cases, shuttles: "
+        f"all direct in {x_direct} of {N_CASES} cases, with a detour available to choose in "
+        f"{y_avail}; everyday lines: same in {z_lines} of {N_CASES}."
     )
     if b["net_minutes"] >= a["net_minutes"] - 1e-9 * max(1.0, abs(a["net_minutes"])):
-        text += " The city can reach the same residents without detouring the shuttles."
+        text += (
+            " Run B nets at least as many person-minutes as Run A without detouring any shuttle."
+        )
     headlines.append(text)
     print(f"  [cap {cap:g} min, horizon {H:g} days] {text}\n")
-if all(not r[0]["n_detours"] for k, r in solutions.items() if k[0] == HEAD_CASE and False):
-    pass
 
 # ================================================================ the match-day plan, once per case
 print("Match-day plan check (all-direct shuttles), once per case", flush=True)
@@ -1734,8 +1893,12 @@ print("\nMerge tests", flush=True)
 failures = []
 
 
-def check(name, ok, proof):
-    print(f"  [{'PASS' if ok else 'FAIL'}] {name}: {proof}", flush=True)
+def check(name, ok, proof, n_tested=None):
+    """n_tested = 0 marks a test that had nothing to test (ruling 25)."""
+    mark = "PASS" if ok else "FAIL"
+    if ok and n_tested == 0:
+        mark = "PASS, nothing to test"
+    print(f"  [{mark}] {name}: {proof}", flush=True)
     if not ok:
         failures.append(name)
 
@@ -1761,8 +1924,9 @@ check(
     "every candidate has a row in route_evaluation.csv for every case",
     bad_rows == 0,
     f"{n_routes_base} routes of the base set ({len(routes)} with the wider set; "
-    f"{int((routes['pattern'] == 'direct').sum())} direct rows) x {N_CASES} cases x {len(CAPS)} caps x "
-    f"{len(HORIZONS)} horizons = {len(evaluation)} rows; cases with a missing row: {bad_rows}",
+    f"{int((routes['pattern'] == 'direct').sum())} direct rows) x {len(ALL_CASES)} cases x {len(CAPS)} caps x "
+    f"{len(HORIZONS)} horizons = {len(evaluation)} rows ({N_CASES} cases and {len(JOINT_CASES)} "
+    f"joint cases); cases with a missing row: {bad_rows}",
 )
 
 # 2. direct routes: zero extra minutes and zero extra buses
@@ -1781,17 +1945,21 @@ print(f"       ({unused} rows are direct paths that are not the fastest under th
 # 3. small case, brute force: see below (function defined after the tests of the sets)
 
 
-def recompute_credit(case, lines_ids):
-    """Independent recomputation of the credit from savings_by_cell: the largest saving among
-    the chosen lines for each square, summed (positive part), and the negative part."""
+def recompute_credit(case, lines_ids, literal=False):
+    """Independent recomputation from savings_by_cell: the largest positive saving among the
+    chosen lines for each square, summed (gross), and every negative saving of every chosen line
+    (lost). With literal, also the sum over squares of the largest saving of any chosen line's
+    row in that square, negative or not."""
     cell, route, s = saving_arrays(case, case["growth_pace"])
     codes = np.array([route_pos[r] for r in lines_ids], dtype=np.int64)
     use = np.isin(route, codes)
     if not use.any():
-        return 0.0, 0.0
+        return (0.0, 0.0, 0.0) if literal else (0.0, 0.0)
     frame = pd.DataFrame({"cell": cell[use], "route": route[use], "s": s[use]})
     gross = float(frame[frame["s"] > 0].groupby("cell")["s"].max().sum())
     harm = float(-frame.loc[frame["s"] < 0, "s"].sum())
+    if literal:
+        return gross, harm, float(frame.groupby("cell")["s"].max().sum())
     return gross, harm
 
 
@@ -1804,18 +1972,35 @@ for (case_id, cap, H), res in solutions.items():
         if not desc["line_ids"]:
             continue
         gross, harm = recompute_credit(cd.case, desc["line_ids"])
-        expect = cd.uptake * H * (gross - harm)
-        scale = max(1.0, abs(expect))
-        worst = max(worst, abs(desc["residents_minutes_saved"] - expect) / scale)
+        for got, expect in (
+            (desc["residents_minutes_saved_gross"], cd.uptake * H * gross),
+            (desc["residents_minutes_lost_longer_journeys"], cd.uptake * H * harm),
+            (desc["residents_minutes_saved"], cd.uptake * H * (gross - harm)),
+        ):
+            worst = max(worst, abs(got - expect) / max(1.0, abs(expect)))
         n_checked += 1
 check(
-    "nobody is counted twice (residents' minutes saved = sum over squares of the largest saving)",
+    "gross minutes saved = sum over squares of the largest positive saving (nobody counted twice); "
+    "minutes lost on longer journeys = every negative saving of every chosen line, charged whole "
+    "(amendment E)",
     worst <= TOL,
     f"{n_checked} chosen sets recomputed from savings_by_cell, largest relative difference {worst:.2e}",
+)
+H0, cap0 = min(HORIZONS), CAPS[0]
+b0 = solutions[(HEAD_CASE, cap0, H0)]["run_b"][0]
+g_b, h_b, lit_b = recompute_credit(hd.case, b0["line_ids"], literal=True)
+u_h = hd.uptake * H0
+print(
+    f"       residents' minutes saved by the headline Run B (cap {cap0:g}, {H0:g} days), three "
+    f"readings: the script's (largest positive saving per square, minus every negative saving "
+    f"charged whole, amendment E) {num(u_h * (g_b - h_b))}; the largest saving per square among "
+    f"the chosen lines' rows {num(u_h * lit_b)}; positive savings only {num(u_h * g_b)}. Minutes "
+    f"lost on longer journeys are multiplied by the uptake like the minutes saved."
 )
 
 # 5. every chosen set passes every limit
 problems, rows_printed = [], 0
+n_chosen_detours = sum(int(res["run_a"][0]["n_detours"]) for res in solutions.values())
 for (case_id, cap, H), res in solutions.items():
     cd = case_info[case_id]
     shf = cd.figures(H)[1]
@@ -1852,7 +2037,8 @@ check(
     "every chosen set passes every limit",
     not problems,
     f"{len(solutions) * len(LEVELS)} sets checked (one shuttle per pick-up point, fleet, budget, terminals, "
-    f"one change per line, cap, criterion 6); problems: {problems[:3]}",
+    f"one change per line; cap and criterion 6 on {n_chosen_detours} chosen detours); problems: "
+    f"{problems[:3]}",
 )
 
 # 6. no chosen detour has negative net minutes (the detour with the lines of its own path)
@@ -1874,6 +2060,7 @@ check(
     n_detours_checked == 0 or worst_net >= -TOL,
     f"{n_detours_checked} chosen detours over all cases; smallest net minutes of a detour with its own "
     f"chosen lines {'-' if n_detours_checked == 0 else f'{worst_net:,.1f}'}",
+    n_tested=n_detours_checked,
 )
 
 # 7. could it say no? uptake 0
@@ -1897,6 +2084,37 @@ check(
 if all_direct:
     print(f"       {NO_DETOUR_SENTENCE}")
 
+# 7b. could it say yes? (ruling 25) uptake 1, fleet_slack_share 0.2, the largest cap, headline
+# timing: Run A must pick at least one detour at one horizon or more (ruling 28: the fans' loss
+# is fixed and the residents' gain grows with the horizon, so a short horizon may rightly pick
+# none). Each horizon is printed as it came out, with the detours that were available to choose.
+UPTAKE["one"] = 1.0
+slack_top = max(values_of("fleet_slack_share"))
+yes_case = {**CASES[0], "case_id": "uptake=1", "uptake": "one", "fleet_slack_share": slack_top}
+yc = Case(yes_case)
+yes_picks, cap_top = {}, max(CAPS)
+for H in HORIZONS:
+    L, shf = yc.figures(H)
+    rows, lines_idx, struct = yc.solve("run_a", shf, cap_top, H)
+    picked = shf.loc[rows]
+    yes_picks[H] = [
+        f"{r.route_id} (+{r.extra:.1f} min per fan)"
+        for r in picked[~picked["is_direct"]].itertuples()
+    ]
+    yes_av = availability(yc, shf, cap_top, {"n_detours": len(yes_picks[H])})
+    print(
+        f"       could it say yes, horizon {H:g} days: detours available to choose "
+        f"{yes_av['detours_allowed_fitting_fleet']} of {yes_av['detours_in_candidate_set']}; "
+        f"detours picked {yes_picks[H] or 'none'}"
+    )
+check(
+    f"could it say yes? With uptake 1, fleet_slack_share {slack_top:g} and the {cap_top:g}-minute "
+    f"cap, Run A picks at least one detour at one horizon or more",
+    any(yes_picks.values()),
+    f"{len(HORIZONS)} solves; detours picked per horizon: "
+    f"{ {f'{h:g} days': len(v) for h, v in yes_picks.items()} }",
+)
+
 # 8. zero growth: every chosen detour is positive with zero growth
 bad = 0
 n_z = 0
@@ -1911,6 +2129,7 @@ check(
     "with zero growth, every chosen detour still has positive net minutes",
     bad == 0,
     f"{n_z} chosen detours over all cases, all with positive net minutes at growth_pace 0: bad {bad}",
+    n_tested=n_z,
 )
 
 # 9. Run B: at most one change per existing line
@@ -1983,12 +2202,15 @@ check(
     not bad_cases,
     f"{len(solutions)} case x cap x horizon, smallest relative margin {worst_gap:.2e}; failing: {bad_cases[:3]}",
 )
-# what the detour itself adds, headline case
+# Run A minus direct_plus_lines, headline case: the price of tying a line to a shuttle (it
+# cannot be positive in this model: the same line can run without detouring the shuttle)
 hrows = [(cap, H, solutions[(HEAD_CASE, cap, H)]) for cap, H in product(CAPS, HORIZONS)]
-print("       what the detour itself adds (Run A minus direct_plus_lines), headline case:")
+print("       Run A minus direct_plus_lines, headline case (the price of tying a line to a "
+      "shuttle; it cannot be positive by construction):")  # fmt: skip
 for cap, H, res in hrows:
     print(
-        f"         cap {cap:g}, horizon {H:g}: {res['run_a'][0]['net_minutes'] - res['direct_plus_lines'][0]['net_minutes']:,.0f}"
+        f"         cap {cap:g}, horizon {H:g}: "
+        f"{num(res['run_a'][0]['net_minutes'] - res['direct_plus_lines'][0]['net_minutes'])}"
     )
 
 # 15. wider set cannot give less
@@ -2036,15 +2258,17 @@ def small_case_test():
     c = {**CASES[0], "case_id": "small_case", "uptake": UPTAKE_LEVELS[-1], "fleet_slack_share": mx_slack,
          "growth_pace": max(values_of("growth_pace"))}  # fmt: skip
     sc = Case(c)
-    H, cap = max(HORIZONS), max(CAPS)
+    H = max(HORIZONS)
     _lines, shf = sc.figures(H)
-    ub = sc.limits(shf, cap)
-    # the two pick-up points with the most detours that pass the limits
-    n_ok = (
-        shf[(ub > 0) & ~shf["is_direct"]].groupby("pickup").size().reindex(sc.pick_list).fillna(0)
-    )
-    two = list(n_ok.sort_values(ascending=False, kind="stable").index[:2])
-    sel = shf[shf["pickup"].isin(two) & (ub > 0)].copy()
+    # Ruling 25: two pick-up points with at least two shuttle rows each, so that the link to the
+    # shuttle paths and the fleet row are exercised. The per-route limits are lifted inside this
+    # test (as the budget is): the test checks the programme against every combination, not the
+    # limits.
+    n_rows = shf.groupby("pickup").size().reindex(sc.pick_list).fillna(0)
+    two = list(n_rows.sort_values(ascending=False, kind="stable").index[:2])
+    if len(two) < 2 or (n_rows[two] < 2).any():
+        stop(f"small case: no two pick-up points with two shuttle rows each ({n_rows.to_dict()})")
+    sel = shf[shf["pickup"].isin(two)].copy()
     sel = pd.concat(
         [
             g.sort_values(["is_direct", "route_id"], ascending=[False, True]).head(4)
@@ -2057,7 +2281,7 @@ def small_case_test():
     lines_a = sc.lines.iloc[: len(sc.ids_a)]
     pick_lines = []
     for path in sel["path_id"].drop_duplicates():
-        pick_lines += lines_a[lines_a["shuttle_path_id"] == path]["route_id"].tolist()[:2]
+        pick_lines += lines_a[lines_a["shuttle_path_id"] == path]["route_id"].tolist()[:1]
     pick_lines = pick_lines[:8]
     extra = sc.lines.iloc[len(sc.ids_a) :]
     extra_pick = []
@@ -2144,26 +2368,41 @@ for name, (m, b, same, n_s, n_l) in results_small.items():
         f"       {name}: programme {m:,.2f}, every combination {b:,.2f}, same choice {same} "
         f"({n_s} shuttle rows, {n_l} lines, pick-up points {two})"
     )
-check("on a small case (2 pick-up points) the programme's choice equals the best of every combination",
-      ok_small, "values above")  # fmt: skip
+n_det_small = {name: int(r[3]) - 2 for name, r in results_small.items()}
+check("on a small case (2 pick-up points, two or more shuttle rows each) the programme's value "
+      "equals the largest value over every combination",
+      ok_small and n_det_small["run_a"] > 0,
+      f"values above; detour rows offered to Run A: {n_det_small['run_a']}")  # fmt: skip
 
-# 18. the same result on every run
-again_ok, n_again = True, 0
-for cap, H in product(CAPS, HORIZONS):
-    first = solutions[(HEAD_CASE, cap, H)]
+# 18. the same result on every run (ruling 25): solved again, without the answers kept in memory
+# or on disk. Run A and direct_plus_lines at every cap and horizon; Run B once (a few minutes).
+STORE = None  # solve_programme reads it at each call: from here on nothing is read from disk
+kept_answers, hd._solved = hd._solved, {}
+again_ok, n_again, t_again = True, 0, time.time()
+again_jobs = [
+    (lv, cap, H) for cap, H in product(CAPS, HORIZONS) for lv in ("run_a", "direct_plus_lines")
+]
+again_jobs.append(("run_b", CAPS[0], min(HORIZONS)))
+for level, cap, H in again_jobs:
+    first = solutions[(HEAD_CASE, cap, H)][level][0]
     shf = hd.figures(H)[1]
-    for level in ("run_a", "run_b"):
-        rows, lines_idx, struct = hd.solve(level, shf, cap, H)
-        d = hd.describe(level, shf, rows, lines_idx, struct, cap, H)
-        n_again += 1
-        if (
-            d["shuttle_ids"] != first[level][0]["shuttle_ids"]
-            or d["line_ids"] != first[level][0]["line_ids"]
-            or d["net_minutes"] != first[level][0]["net_minutes"]
-        ):
-            again_ok = False
+    hd._solved = {}
+    rows, lines_idx, struct = hd.solve(level, shf, cap, H)
+    d = hd.describe(level, shf, rows, lines_idx, struct, cap, H)
+    n_again += 1
+    if (
+        d["shuttle_ids"] != first["shuttle_ids"]
+        or d["line_ids"] != first["line_ids"]
+        or not close(d["net_minutes"], first["net_minutes"])
+    ):
+        again_ok = False
+        print(f"       differs: {level} cap {cap:g} horizon {H:g}: {d['line_ids']} against "
+              f"{first['line_ids']}")  # fmt: skip
+hd._solved = kept_answers
 check("the same result comes out on every run", again_ok,
-      f"{n_again} headline solves repeated in this run, same chosen sets and the same net minutes")  # fmt: skip
+      f"{n_again} headline programmes solved again from the start (Run A and direct_plus_lines at "
+      f"every cap and horizon, Run B once), no stored answer read, in {time.time() - t_again:.0f} s: "
+      f"same chosen sets and the same net minutes")  # fmt: skip
 
 # 19. the chart, headline sentences, words
 png_ok = (FIGURES / "tradeoff.png").exists() and (FIGURES / "tradeoff.png").stat().st_size > 5000
@@ -2171,21 +2410,72 @@ check("the chart has axis titles with units and marks the chosen point, Run B an
       png_ok, "figures/tradeoff.png written, axes 'person-minutes', markers: star (net objective), square (Run B), diamond (usual)")  # fmt: skip
 check("one headline sentence per detour cap and horizon is printed, with its numbers",
       len(headlines) == len(CAPS) * len(HORIZONS), f"{len(headlines)} sentences printed")  # fmt: skip
-texts = headlines + [" ".join(map(str, chosen_sets.columns)), " ".join(map(str, evaluation_out.columns)),
-                     " ".join(map(str, robustness.columns)), " ".join(map(str, run_a_vs_run_b.columns)),
-                     " ".join(chosen_sets["case_id"].unique()), " ".join(chosen_sets["run"].unique())]  # fmt: skip
-found = [w for w in FORBIDDEN_WORDS if any(re.search(rf"\b{w}\b", t, re.IGNORECASE) for t in texts)]
-check("no output says 'served' (of residents), 'riders', 'wins', 'best', 'optimal' or 'worst'",
-      not found,
-      f"headline sentences, column names and case names scanned; found {found}")  # fmt: skip
 
 print(f"\nStability: N = {N_CASES} cases (headline case, each other value of each multi-valued entry "
       f"at a time, uptake middle and high, other stop definition, other matches and exit window, "
-      f"terminal spare lines, and three named cases). The second population pattern does not exist.")  # fmt: skip
+      f"terminal spare lines, and three named cases). The second population pattern does not exist. "
+      f"The {len(JOINT_CASES)} joint cases are not counted here.")  # fmt: skip
 head_rob = robustness[(robustness["run"] == "run_a") & (robustness["case_id"] == HEAD_CASE)]
 for r in head_rob.itertuples():
-    print(f"  Run A, cap {r.detour_cap_minutes:g} min, horizon {r.horizon_days:g} days: same pick in "
-          f"{r.cases_same_pick} of {r.cases} cases; changed by: {r.changed_by or 'none'}")  # fmt: skip
+    x_direct, y_avail, z_lines = stability_counts(r.detour_cap_minutes, r.horizon_days)
+    print(f"  Run A, cap {r.detour_cap_minutes:g} min, horizon {r.horizon_days:g} days: shuttles: all "
+          f"direct in {x_direct} of {N_CASES} cases, with a detour available to choose in {y_avail}; "
+          f"everyday lines: same in {z_lines} of {N_CASES}; the whole pick changed in: "
+          f"{r.changed_by or 'none'}")  # fmt: skip
+
+# the joint cases (ruling 22), one line per case, cap and horizon
+print(f"\nJoint cases (ruling 22: fleet_slack_share 0.1 crossed with uptake and timing rule; not "
+      f"counted in the {N_CASES} cases above)")  # fmt: skip
+for case_id in JOINT_IDS:
+    cd = case_info[case_id]
+    print(
+        f"  {case_id} (uptake {cd.uptake:.4f}, fleet slack {cd.fleet_limit - cd.direct_buses:.1f} buses)"
+    )
+    for H in HORIZONS:
+        shf = cd.figures(H)[1]
+        for cap in CAPS:
+            res = solutions[(case_id, cap, H)]
+            a, dpl, b = res["run_a"][0], res["direct_plus_lines"][0], res["run_b"][0]
+            picked = shf[shf["route_id"].isin(a["shuttle_ids"]) & ~shf["is_direct"]]
+            det_text = (
+                ", ".join(f"{r.route_id} (+{r.extra:.1f} min per fan)" for r in picked.itertuples())
+                or "none"
+            )
+            av = detour_av[(detour_av["case_id"] == case_id) & (detour_av["detour_cap_minutes"] == cap)
+                           & (detour_av["horizon_days"] == H)].iloc[0]  # fmt: skip
+            print(
+                f"    cap {cap:g} min, {H:g} days: detours chosen: {det_text}; available to choose "
+                f"{int(av['detours_allowed_fitting_fleet'])} of {int(av['detours_in_candidate_set'])}; "
+                f"net minutes against the usual approach: Run A {num(a['net_minutes'])}, "
+                f"direct_plus_lines {num(dpl['net_minutes'])}, Run B {num(b['net_minutes'])}"
+            )
+        own = shf[~shf["is_direct"] & (shf["net"] > 0)].sort_values(["extra", "route_id"])
+        own_text = (
+            "; ".join(
+                f"{r.route_id} +{r.extra:.1f} min per fan, own net {num(r.net)}"
+                for r in own.itertuples()
+            )
+            or "none"
+        )
+        print(f"    {H:g} days, detours whose own net minutes (with their strongest line) are "
+              f"positive: {own_text}")  # fmt: skip
+
+# 19b. words (ruling 26): every printed line so far, the headline sentences, the column names and
+# the cells (text) of the five tables
+tables_scanned = {
+    "chosen_sets": chosen_sets, "route_evaluation": evaluation_out, "route_robustness": robustness,
+    "run_a_vs_run_b": run_a_vs_run_b, "detour_availability": detour_av,
+}  # fmt: skip
+texts = headlines + ["".join(PRINTED.parts)]
+for frame in tables_scanned.values():
+    texts.append(" ".join(map(str, frame.columns)))
+    for col in frame.select_dtypes(exclude="number").columns:
+        texts.append(" ".join(map(str, frame[col].dropna().unique())))
+found = [w for w in FORBIDDEN_WORDS if any(re.search(rf"\b{w}\b", t, re.IGNORECASE) for t in texts)]
+check("no printed line, sentence, column name or table cell holds a word that ruling 26 forbids",
+      not found,
+      f"{len(PRINTED.parts)} printed pieces, {len(headlines)} sentences, the columns and text cells of "
+      f"{len(tables_scanned)} tables scanned; found {found}")  # fmt: skip
 
 # ================================================================ final shape of the four tables
 # The contract's columns, one column per setting (ruling A) and nothing else: the columns that
@@ -2204,22 +2494,24 @@ chosen_file["headline_sentence"] = [
     )
 ]
 drop_from = {
-    "chosen_sets": [
-        "residents_minutes_saved_gross", "residents_minutes_lost_longer_journeys", "n_detours",
-        "fleet_limit_programme", "slack_changes_per_line", "slack_detour_cap",
+    "chosen_sets": [  # the gross and lost columns are kept (ruling 24)
+        "n_detours", "fleet_limit_programme", "slack_changes_per_line", "slack_detour_cap",
     ],
     "run_a_vs_run_b": ["passengers_minutes_lost", "run_a_minus_direct_plus_lines"],
     "route_robustness": ["pick", "headline_pick"],
     "route_evaluation": ["in_candidate_set", "passes_route_limits"],
 }  # fmt: skip
-chosen_file.drop(columns=drop_from["chosen_sets"]).to_csv(
-    PROCESSED / "chosen_sets.csv", index=False, encoding="utf-8"
-)
+chosen_file = chosen_file.drop(columns=drop_from["chosen_sets"])
+for col in chosen_file.select_dtypes("float").columns:
+    chosen_file[col] = chosen_file[col] + 0.0  # a zero is written as 0, never -0 (ruling 26)
+chosen_file.to_csv(PROCESSED / "chosen_sets.csv", index=False, encoding="utf-8")
 for table in ("run_a_vs_run_b", "route_robustness", "route_evaluation"):
     frame = pd.read_csv(PROCESSED / f"{table}.csv", encoding="utf-8")
     frame = frame.drop(columns=drop_from[table])
     if "case_id" in frame.columns:
         frame = frame.merge(by_case, on="case_id", how="left", validate="many_to_one")
+    for col in frame.select_dtypes("float").columns:
+        frame[col] = frame[col] + 0.0  # a zero is written as 0, never -0 (ruling 26)
     frame.to_csv(PROCESSED / f"{table}.csv", index=False, encoding="utf-8")
 print("  the four tables written in their final shape (settings as columns, no helper columns)")
 

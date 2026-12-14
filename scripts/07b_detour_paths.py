@@ -17,8 +17,9 @@ Writes  data/processed/detour_paths_by_rule.parquet
         one row per detour (pattern in_only or both_ways) and per rule main_road_<speed>:
         route_id, timing_rule, km_by_road_type, km_by_road_type_out (JSON, as in routes.parquet),
         minutes_in_rule, minutes_out_rule (under the rule's speeds), drives_street_twice (the
-        way in drives a street piece twice in the same direction: 07_routes.py drops such a
-        way in, so 08_matchday_score.py does not use the row and keeps the stored path).
+        way in, or the own way out of a both_ways row, drives a street piece twice in the same
+        direction: 07_routes.py drops such a row, so 08_matchday_score.py does not use the
+        path).
 
 The street network is built exactly as in 07_routes.py (same road types, same largest strongly
 connected piece, same snapping of the via-points). Merge test 1 proves it: at one speed on every
@@ -180,8 +181,9 @@ for key, part in shuttles.groupby("pickup"):
             d_in = paths.from_node(pick_node)[0][stadium]
             d_out = paths.from_node(stadium)[0][pick_node]
             under_direct += m_in < d_in - EPS or (both and m_out < d_out - EPS)
-            twice = len(set(e_in)) < len(e_in)  # the rule of 07_routes.py: the way in
-            n_twice_out += len(set(e_out)) < len(e_out)
+            # the rule of 07_routes.py: the way in, and the own way out of a both_ways row
+            twice = len(set(e_in)) < len(e_in) or len(set(e_out)) < len(e_out)
+            n_twice_out += len(set(e_in)) == len(e_in) and len(set(e_out)) < len(e_out)
             n_twice += twice
             n_changed += stored_in - m_in > 1e-3 or stored_out - m_out > 1e-3
             rows.append(
@@ -244,10 +246,10 @@ check(
     f"largest gap {retime_gap:.4f} minutes (km are stored to 4 decimals)",
 )
 print(
-    f"  {n_twice} of {len(out)} rows drive a street piece twice in the same direction on the way "
-    f"in ({out.loc[out['drives_street_twice'], 'route_id'].nunique()} detours); "
-    "08_matchday_score.py does not use them and keeps the stored path, whose minutes stay an "
-    f"upper bound. {n_twice_out} rows do so on the way out, which 07_routes.py does not test."
+    f"  {n_twice} of {len(out)} rows drive a street piece twice in the same direction "
+    f"({out.loc[out['drives_street_twice'], 'route_id'].nunique()} detours; {n_twice_out} of the "
+    "rows on the way out only); 08_matchday_score.py does not use these paths, and the minutes "
+    "of these detours under that rule stay an upper bound."
 )
 if problems:
     sys.exit("STOP - merge test(s) failed: " + "; ".join(problems))

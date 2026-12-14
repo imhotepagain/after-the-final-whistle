@@ -37,9 +37,9 @@ route_amendments.md section C, including the addition of 20:52)
   for "both_ways") under the case's speeds is driven; ties go to the path of routes.parquet.
   This is how the direct route of a case is already picked. Before this change a detour kept
   the path of routes.parquet in every case, so with main roads timed faster its extra minutes
-  were an upper bound. A path whose way in drives a street piece twice in the same direction
-  is not used (the rule of 07_routes.py); that detour keeps the path of routes.parquet and its
-  extra minutes stay an upper bound. With one speed on every street nothing changes.
+  were an upper bound. A path whose way in, or own way out, drives a street piece twice in the
+  same direction is not used (the rule of 07_routes.py); that detour drives the fastest of the
+  other paths held and its extra minutes stay an upper bound. With one speed on every street nothing changes.
 * The direct route of a pick-up point in a case: ticket 10 stores one `direct` row per timing
   rule (direct_rule uniform, main_road_11, main_road_15, the last two only when they differ).
   In each case the direct route is the direct row with the shortest round trip (way in + way

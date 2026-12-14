@@ -395,9 +395,12 @@ print("  figures/network_changes.png written")
 
 # ================================================================ Run A where it picks a detour
 # Among the sets of 10_stress_test.py, Run A picks a detour only in joint cases (spare buses with
-# another value). The map shows one at the low uptake: the one with the smallest detour cap, then
-# the shortest horizon, a rule set here so that the case is not picked by eye. Nothing is chosen
-# here.
+# another value). The map shows one at the low uptake, picked by a rule set here so that the case
+# is not picked by eye: the detour must drive the path of routes.parquet in that case (path_rule
+# "stored" in matchday_scores.parquet), so that the streets drawn are the streets timed and the
+# everyday lines run where the shuttle runs; then the smallest detour cap, then the shortest
+# horizon. With main roads timed faster the shuttle is timed on other streets than its lines
+# (07b_detour_paths.py), which this map could not draw. Nothing is chosen here.
 CASE_WORDS = {
     "fleet_slack_share=0.1": "10% spare buses",
     "bus_speed_main_road_kmh=0": "main roads not timed faster",
@@ -409,6 +412,25 @@ print("Run A where it picks a detour", flush=True)
 bent = chosen[
     (chosen["run"] == "run_a") & (chosen["fans_minutes_lost"] > 0) & (chosen["uptake"] == "low")
 ].sort_values(["detour_cap_minutes", "horizon_days", "case_id"])  # smallest cap, then horizon
+path_rule = pd.read_parquet(
+    PROCESSED / "matchday_scores.parquet",
+    columns=["route_id", "bus_speed_matchday_kmh", "bus_speed_main_road_kmh", "path_rule"],
+).drop_duplicates()
+on_stored = set(
+    map(tuple, path_rule[path_rule["path_rule"] == "stored"].drop(columns="path_rule").to_numpy())
+)
+
+
+def drives_stored_path(row):
+    """True when every shuttle of the set drives its path of routes.parquet in the row's case."""
+    ids = [i for i in str(row["chosen_route_ids"]).split(";") if i.startswith("sh_")]
+    key = (float(row["bus_speed_matchday_kmh"]), float(row["bus_speed_main_road_kmh"]))
+    return all((i, *key) in on_stored for i in ids)
+
+
+n_bent = len(bent)
+bent = bent[bent.apply(drives_stored_path, axis=1)] if len(bent) else bent
+print(f"  {n_bent} solves pick a detour at the low uptake; {len(bent)} of them on its stored path")
 DETOUR_SENTENCE = "Run A picks no detour at the low uptake in any case of chosen_sets.csv."
 if len(bent):
     pick = bent.iloc[0]
@@ -509,7 +531,8 @@ if len(bent):
     fig.text(
         0.01, 0.008,
         "A joint case, not the headline: in the headline case (no spare bus) no detour can be "
-        "chosen. Squares count their residents, not users. © OpenStreetMap contributors (ODbL).",
+        "chosen. The line run with the shuttle left direct saves residents the same minutes. "
+        "Squares count their residents, not users. © OpenStreetMap contributors (ODbL).",
         fontsize=8, color="#444444",
     )  # fmt: skip
     fig.tight_layout(rect=(0, 0.13, 1, 1))

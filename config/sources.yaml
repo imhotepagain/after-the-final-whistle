@@ -223,6 +223,9 @@ bus_line_list:
     2018-2019. Used to check OSM bus coverage (docs/bus-data-check.md): 42 of 44 lines present.
     Alsa was replaced by CTM-Transdev (Issal Tanger) in December 2025; no line list of the
     new operator was found.
+    Ticket 12: the line table (length, monthly passengers, minutes between buses, service
+    hours, with page numbers) was read twice from the PDF and is committed as
+    data/raw/trackbest_lines.csv, every cell as printed. The study gives no fleet per line.
 
 hcp_rgph2014:
   name: "HCP RGPH 2014: Résultats par commune de la région Tanger-Tétouan-Al Hoceima (PDF)"
@@ -234,3 +237,19 @@ hcp_rgph2014:
     Population légale and municipale of the 7 zones read from pages 3 and 4 and saved by hand
     in data/raw/hcp/rgph2014_zones.csv. Growth uses the population municipale, to match the
     2024 figure. Commune limits may have changed between the two censuses; not checked.
+
+# ---- ticket 12 (#14)
+
+osm_places:
+  name: OpenStreetMap places (schools, places tagged hospital, health centres, markets)
+  url: https://overpass-api.de/api/interpreter
+  licence: ODbL (attribute OpenStreetMap contributors)
+  pulled: 2026-12-08
+  file: data/raw/osm_places.json
+  query: amenity = school, kindergarten, hospital, clinic, doctors or marketplace, in the bbox of config/tangier.yaml, with centres
+  counts: {school: 349, kindergarten: 2, hospital: 19, clinic: 10, doctors: 11, marketplace: 20}
+  notes: >
+    Downloaded once by scripts/09_daily_score.py (data/raw/osm_places.json, OpenStreetMap
+    base of 2026-12-08). By group: 351 schools (school + kindergarten), 19 places tagged
+    hospital (before the name rule of the script), 21 health centres (clinic + doctors), 20
+    markets. Mapped unevenly between zones, so services stay a reported number only.

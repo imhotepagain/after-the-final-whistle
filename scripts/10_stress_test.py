@@ -48,12 +48,14 @@ Every number that changes a result comes from config/assumptions.yaml; see the n
 function for the choices the ticket leaves open.
 """
 
+import hashlib
 import json
 import multiprocessing
 import os
 import re
 import time
 from itertools import combinations, product
+from pathlib import Path
 
 import geopandas as gpd
 import matplotlib
@@ -676,15 +678,134 @@ class Structure:
         return float(frame.groupby("c")["s"].max().sum())
 
 
+def never_needed(struct, lines, keep, link):
+    """Lines that can be left out of a programme without changing its optimum (boolean array).
+
+    Line b is left out when another line a that may run is at least as good in every respect:
+    in every square a saves at least what b saves; a's passengers lose no more minutes and its
+    longer journeys are no larger; a costs no more bus-km; a's line ends are among b's; a
+    changes the same existing line as b or none; and, when lines are tied to shuttle rows, a
+    hangs on the same shuttle path. Then any set of lines that holds b is at least matched by
+    the same set with a in b's place (or with b simply taken out if a is already there), and
+    that set respects every limit the first one did. Two lines equal in every respect keep the
+    one that comes first. Exact: the optimum value is unchanged.
+    """
+    n_lines = struct.n_lines
+    out = np.zeros(n_lines, dtype=bool)
+    idx = np.flatnonzero(keep)
+    if len(idx) < 2 or len(struct.s) == 0:
+        return out
+    pos = np.full(n_lines, -1, np.int64)
+    pos[idx] = np.arange(len(idx))
+    use = pos[struct.lines] >= 0
+    cells, cell_of = np.unique(struct.cells[use], return_inverse=True)
+    dense = np.zeros((len(idx), len(cells)))
+    dense[pos[struct.lines[use]], cell_of] = struct.s[use]
+    g = lines["g"].to_numpy(float)[idx]
+    o = lines["o"].to_numpy(float)[idx]
+    harm = struct.harm[idx]
+    total = dense.sum(axis=1)
+    group = pd.factorize(lines["change_group"].to_numpy()[idx])[0]  # -1: changes no line
+    path = pd.factorize(lines["shuttle_path_id"].to_numpy()[idx])[0]
+    ends = [sorted(ts) for ts in lines["terminals"].to_numpy()[idx]]
+
+    def ends_within(a, b):
+        left = list(ends[b])
+        for t in ends[a]:
+            if t not in left:
+                return False
+            left.remove(t)
+        return True
+
+    beaten = np.zeros(len(idx), dtype=bool)
+    for b in range(len(idx)):
+        if g[b] < 0 or o[b] < 0:
+            continue
+        cand = (
+            (total >= total[b]) & (g <= g[b]) & (harm <= harm[b]) & (o <= o[b])
+            & ((group == -1) | (group == group[b]))
+        )  # fmt: skip
+        if link:
+            cand &= path == path[b]
+        cand[b] = False
+        cand = np.flatnonzero(cand)
+        if len(cand) == 0:
+            continue
+        touched = np.flatnonzero(dense[b] > 0)
+        cand = cand[(dense[np.ix_(cand, touched)] >= dense[b, touched]).all(axis=1)]
+        for a in cand:
+            if not ends_within(a, b):
+                continue
+            same = (
+                a > b and total[a] == total[b] and g[a] == g[b] and harm[a] == harm[b]
+                and o[a] == o[b] and group[a] == group[b] and ends[a] == ends[b]
+                and (not link or path[a] == path[b]) and np.array_equal(dense[a], dense[b])
+            )  # fmt: skip
+            if not same:  # of two lines equal in every respect, the first one stays
+                beaten[b] = True
+                break
+    out[idx[beaten]] = True
+    return out
+
+
+TIME_LIMIT_S = float(os.environ.get("ROUTE_EVAL_TIME_LIMIT", "1500"))
+# Optional folder that keeps the answer of every programme already solved to the end, so a run
+# that is interrupted (13 Dec 2026: the machine went to sleep after 29 programmes) does not
+# solve them again. The file name is a fingerprint of the whole programme as it is handed to
+# the solver (objective, every row, every bound), so an answer is only ever reused for exactly
+# the same programme. Off unless ROUTE_EVAL_STORE is set.
+STORE = Path(os.environ["ROUTE_EVAL_STORE"]) if os.environ.get("ROUTE_EVAL_STORE") else None
+
+
+def programme_fingerprint(c, matrix, lower, upper, integrality, ub, sizes):
+    digest = hashlib.sha256(repr(sizes).encode())
+    for part in (c, matrix.indptr, matrix.indices, matrix.data, lower, upper, integrality, ub):
+        part = np.ascontiguousarray(part)
+        digest.update(str(part.dtype).encode() + repr(part.shape).encode())
+        digest.update(part.tobytes())
+    return digest.hexdigest()
+
+
 def solve_programme(
     struct, shuttles, lines, *, uh, horizon, fleet_limit, budget, spare, link,
-    fans_cap=None, label="",
+    fans_cap=None, label="", uptake=None, name_only=False,
 ):  # fmt: skip
     """Solve one programme with scipy.optimize.milp (HiGHS), to a gap of 0.
 
     shuttles: f, b, ub, pickup_idx, path_id;  lines: g, o, ub, shuttle_path_id, terminals,
     change_group;  uh: U times H.  Returns the chosen shuttle rows and lines (boolean arrays).
+    With name_only, returns the fingerprint of the programme instead of solving it.
     """
+    # When every pick-up point has exactly one shuttle row it may use and no line is tied to a
+    # shuttle row (the direct shuttles of "direct_plus_lines" and of Run B), the shuttle rows are
+    # not a choice: all of them run. Their two limits are then plain sums, checked here, and what
+    # is left is the choice of lines alone. In that choice the horizon multiplies every term of
+    # the objective by the same number, so it cannot change which lines are chosen: the lines
+    # are chosen per day (horizon 1). The same choice of lines then has the same fingerprint
+    # whatever the horizon and the match-day assumptions, and is solved once. Exact.
+    pick = shuttles["pickup_idx"].to_numpy()
+    n_all = len(shuttles)
+    if (
+        not link
+        and n_all > 0
+        and bool((shuttles["ub"].to_numpy() == 1).all())
+        and len(np.unique(pick)) == n_all == int(pick.max()) + 1
+    ):
+        buses = float(shuttles["b"].sum())
+        if buses > fleet_limit + 1e-7:
+            stop(f"no shuttle row can be chosen ({label}): the only rows allowed need {buses:g} "
+                 f"buses, more than the {fleet_limit:g} allowed")  # fmt: skip
+        if fans_cap is not None and float(shuttles["f"].sum()) > fans_cap + 1e-7:
+            stop(f"no shuttle row can be chosen ({label}): the only rows allowed are over the "
+                 f"cap on the fans' minutes lost")  # fmt: skip
+        per_day = float(uptake) if uptake is not None else uh / horizon
+        inner = solve_programme(
+            struct, shuttles.iloc[:0], lines, uh=per_day, horizon=1.0, fleet_limit=np.inf,
+            budget=budget, spare=spare, link=False, label=label, name_only=name_only,
+        )  # fmt: skip
+        if name_only:
+            return f"{inner}-{n_all}"
+        return np.ones(n_all, dtype=bool), inner[1]
     # A line whose savings, counted whole in every square it touches, do not cover its own
     # passengers' minutes lost and longer journeys lowers the objective whatever else runs, and
     # leaving it out frees every limit: it is fixed to 0 and left out of the chain of prefixes.
@@ -692,6 +813,8 @@ def solve_programme(
     g = lines["g"].to_numpy(float)
     can_help = uh * struct.positive_total - horizon * g - uh * struct.harm > 0
     line_ub = lines["ub"].to_numpy(float) * can_help
+    # A line that another line matches or beats in every respect is left out too (never_needed).
+    line_ub = line_ub * ~never_needed(struct, lines, line_ub > 0, link)
     fold, weight, node_line, node_parent, node_root = struct.steps(line_ub > 0)
     n_x, n_z, n_u = len(shuttles), len(lines), len(weight)
     n = n_x + n_z + n_u
@@ -711,9 +834,10 @@ def solve_programme(
         lower.append(np.broadcast_to(np.asarray(lo, float), (n_rows,)))
         upper.append(np.broadcast_to(np.asarray(hi, float), (n_rows,)))
 
-    p = shuttles["pickup_idx"].to_numpy()
-    n_p = int(p.max()) + 1
-    add(p, np.arange(n_x), np.ones(n_x), n_p, 1.0, 1.0)  # one shuttle per pick-up point
+    if n_x:
+        p = shuttles["pickup_idx"].to_numpy()
+        n_p = int(p.max()) + 1
+        add(p, np.arange(n_x), np.ones(n_x), n_p, 1.0, 1.0)  # one shuttle per pick-up point
     if n_u:  # the credit of a set of lines needs one of them to run
         u0, nodes = n_x + n_z, np.arange(n_u)
         has_parent = node_parent >= 0
@@ -735,7 +859,8 @@ def solve_programme(
         cols = np.concatenate([n_x + np.arange(n_z), join["x"].to_numpy()])
         vals = np.concatenate([np.ones(n_z), -np.ones(len(join))])
         add(rows, cols, vals, n_z, -np.inf, 0.0)
-    add(np.zeros(n_x, int), np.arange(n_x), shuttles["b"].to_numpy(), 1, -np.inf, fleet_limit)
+    if n_x:
+        add(np.zeros(n_x, int), np.arange(n_x), shuttles["b"].to_numpy(), 1, -np.inf, fleet_limit)
     if n_z:
         add(np.zeros(n_z, int), n_x + np.arange(n_z), lines["o"].to_numpy(), 1, -np.inf, budget)
         # Cover inequalities of the budget row (valid for every integer solution, they only
@@ -772,23 +897,43 @@ def solve_programme(
         idx = np.flatnonzero(codes >= 0)
         counts = np.bincount(codes[idx])
         add(codes[idx], n_x + idx, np.ones(len(idx)), len(counts), -np.inf, 1.0)
-    if fans_cap is not None:  # the trade-off curve: a cap on the fans' minutes lost
+    if fans_cap is not None and n_x:  # the trade-off curve: a cap on the fans' minutes lost
         add(np.zeros(n_x, int), np.arange(n_x), shuttles["f"].to_numpy(), 1, -np.inf, fans_cap)
+    matrix = vstack(blocks).tocsr()
+    matrix.sum_duplicates()
+    matrix.sort_indices()
+    lower, upper = np.concatenate(lower), np.concatenate(upper)
+    name = programme_fingerprint(c, matrix, lower, upper, integrality, ub, (n_x, n_z, n_u))
+    if name_only:
+        return name
+    kept = None
+    if STORE is not None:
+        kept = STORE / f"{name}.npy"
+        if kept.exists():
+            answer = np.load(kept)
+            if answer.dtype == bool and answer.shape == (n_x + n_z,):
+                return answer[:n_x], answer[n_x:]
     t0 = time.time()
     result = milp(
         c,
-        constraints=LinearConstraint(
-            vstack(blocks).tocsr(), np.concatenate(lower), np.concatenate(upper)
-        ),
+        constraints=LinearConstraint(matrix, lower, upper),
         integrality=integrality,
         bounds=Bounds(np.zeros(n), ub),
-        options={"mip_rel_gap": 0.0, "presolve": True, "time_limit": 1500.0},
+        # the answer is exact or the script stops (status check below); the limit only says
+        # how long to wait, and ROUTE_EVAL_TIME_LIMIT changes it on a slow machine
+        options={"mip_rel_gap": 0.0, "presolve": True, "time_limit": TIME_LIMIT_S},
     )
     if time.time() - t0 > 5:
         print(f"    slow programme {label}: {n_x} x, {n_z} z, {n_u} sets, {time.time() - t0:.0f} s")
     if result.status != 0 or result.x is None:
         stop(f"the solver did not finish ({label}): status {result.status}, {result.message}")
-    return result.x[:n_x] > 0.5, result.x[n_x : n_x + n_z] > 0.5
+    answer = result.x[: n_x + n_z] > 0.5
+    if kept is not None:  # written whole, then renamed: a half-written file is never read
+        STORE.mkdir(parents=True, exist_ok=True)
+        part = kept.with_name(f"{kept.stem}.{os.getpid()}.part.npy")
+        np.save(part, answer)
+        os.replace(part, kept)
+    return answer[:n_x], answer[n_x:]
 
 
 def saving_arrays(case, growth_pace):
@@ -971,8 +1116,9 @@ class Case:
             ub = np.ones(int(sh["is_direct"].sum()))  # direct rows only
         return (level, float(horizon), fans_cap, ub.tobytes())
 
-    def solve(self, level, sh, cap, horizon, fans_cap=None):
-        """Run the programme of a level; returns (rows of sh chosen, lines chosen, structure)."""
+    def solve(self, level, sh, cap, horizon, fans_cap=None, name_only=False):
+        """Run the programme of a level; returns (rows of sh chosen, lines chosen, structure).
+        With name_only, returns the fingerprint of the programme instead (nothing is solved)."""
         direct = sh[sh["is_direct"]]
         if level == "usual":
             return direct.index.to_numpy(), np.zeros(0, np.int64), None
@@ -992,12 +1138,16 @@ class Case:
         # programme (same rows, same horizon) is solved once and its answer reused
         key = (level, float(horizon), fans_cap, shuttles["ub"].to_numpy().tobytes())
         self.last_key = key
-        if key not in self._solved:
-            self._solved[key] = solve_programme(
+        if name_only or key not in self._solved:
+            answer = solve_programme(
                 struct, shuttles, lines, uh=self.uptake * horizon, horizon=horizon,
                 fleet_limit=self.fleet_limit, budget=self.budget, spare=self.spare, link=link,
                 fans_cap=fans_cap, label=f"{self.id} {level} cap {cap:g} horizon {horizon:g}",
+                uptake=self.uptake, name_only=name_only,
             )  # fmt: skip
+            if name_only:
+                return answer
+            self._solved[key] = answer
         x, z = self._solved[key]
         return shuttles.index.to_numpy()[x], np.flatnonzero(z), struct
 
@@ -1192,20 +1342,53 @@ for case in CASES:
 
 def _solve_job(i):
     cd, level, shf, cap, H, fans_cap = JOBS[i]
-    cd.solve(level, shf, cap, H, fans_cap)
+    try:
+        cd.solve(level, shf, cap, H, fans_cap)
+    except SystemExit as failure:  # a worker that stops would leave the others waiting forever
+        return i, None, str(failure)
     return i, cd.last_key, cd._solved[cd.last_key]
 
 
+def _name_job(i):
+    cd, level, shf, cap, H, fans_cap = JOBS[i]
+    try:
+        name = cd.solve(level, shf, cap, H, fans_cap, name_only=True)
+    except SystemExit as failure:
+        return i, None, str(failure)
+    return i, cd.last_key, name
+
+
 def run_jobs(first=None):
-    """Solve the programmes of JOBS on all cores and store the answers in their cases."""
+    """Solve the programmes of JOBS on all cores and store the answers in their cases.
+
+    The programmes are first fingerprinted without being solved; programmes with the same
+    fingerprint are the same programme, so one of them is solved and its answer given to all."""
     order = sorted(range(len(JOBS)), key=lambda i: JOBS[i][1] != first)
-    n_workers = max(1, min(len(JOBS), (os.cpu_count() or 2) - 1))
-    print(f"  {len(JOBS)} distinct programmes, on {n_workers} cores", flush=True)
+    # Every worker holds its own copy of the tables it touches. With one worker per core the
+    # programmes did not fit in 16 GB of memory and none finished (13 Dec 2026), while one
+    # programme alone solves in a few minutes. ROUTE_EVAL_WORKERS sets how many run at once;
+    # the answers do not depend on it.
+    wanted = int(os.environ.get("ROUTE_EVAL_WORKERS", (os.cpu_count() or 2) - 1))
+    n_workers = max(1, min(len(JOBS), wanted))
     with multiprocessing.get_context("fork").Pool(n_workers) as pool:
-        for n_job, (i, key, value) in enumerate(pool.imap_unordered(_solve_job, order), start=1):
-            JOBS[i][0]._solved[key] = value
-            if n_job % 100 == 0:
-                print(f"  {n_job}/{len(JOBS)} programmes solved ({time.time() - t_solve:.0f} s)",
+        same, key_of = {}, {}
+        for i, key, name in pool.imap(_name_job, order):
+            if key is None:
+                pool.terminate()
+                raise SystemExit(name)
+            key_of[i] = key
+            same.setdefault(name, []).append(i)
+        todo = {group[0]: group for group in same.values()}
+        print(f"  {len(JOBS)} programmes, {len(todo)} different ones to solve, on {n_workers} "
+              f"cores ({time.time() - t_solve:.0f} s)", flush=True)  # fmt: skip
+        for n_job, (i, key, value) in enumerate(pool.imap_unordered(_solve_job, todo), start=1):
+            if key is None:
+                pool.terminate()
+                raise SystemExit(value)
+            for j in todo[i]:
+                JOBS[j][0]._solved[key_of[j]] = value
+            if n_job % 10 == 0:
+                print(f"  {n_job}/{len(todo)} programmes solved ({time.time() - t_solve:.0f} s)",
                       flush=True)  # fmt: skip
 
 

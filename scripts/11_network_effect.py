@@ -47,7 +47,7 @@ TOL = 1e-6
 FORBIDDEN_WORDS = ("served", "riders", "wins", "best", "optimal", "worst")
 # colours: one blue ramp for the size of the saving, one orange for the chosen lines
 SAVING_STEPS = ((0.5, "#b6d5f8"), (1.0, "#6aabf1"), (2.0, "#2370cd"), (5.0, "#0e3d7e"))
-LINE_COLOUR, INK, DESERT_EDGE = "#d9622b", "#191919", "#3d0c00"
+LINE_COLOUR, INK, DESERT_EDGE, LONGER_COLOUR = "#d9622b", "#191919", "#3d0c00", "#c2185b"
 
 
 def stop(message):
@@ -139,7 +139,7 @@ print(
 )
 
 # ================================================================ who gains
-rows, shorter_of, worst_gap = [], {}, 0.0
+rows, shorter_of, longer_of, largest_gap = [], {}, {}, 0.0
 for b, case_id in case_of.items():
     own = savings[savings["route_id"].isin(lines_of[b])]
     shorter = (
@@ -147,14 +147,41 @@ for b, case_id in case_of.items():
         .groupby("cell_id")
         .agg(minutes=("minutes", "max"), residents=("residents_2024", "first"))
     )
-    longer = own[own["minutes"] < 0].groupby("cell_id")["residents_2024"].first()
+    longer = (
+        own[own["minutes"] < 0]
+        .groupby("cell_id")
+        .agg(minutes=("minutes", "min"), residents=("residents_2024", "first"))
+    )
+    longer_of[b] = longer
+    # the same set without its reroutes (many reroutes are costed at 0 bus-km: see the report)
+    kept = [i for i in lines_of[b] if routes.loc[i, "type"] != "reroute"]
+    rest = own[own["route_id"].isin(kept)]
+    rest_shorter = (
+        rest[rest["minutes"] > 0]
+        .groupby("cell_id")
+        .agg(minutes=("minutes", "max"), residents=("residents_2024", "first"))
+    )
+    rest_lost = rest[rest["minutes"] < 0]
+    net_rest = float(
+        (
+            (rest_shorter["minutes"] * rest_shorter["residents"]).sum()
+            + (rest_lost["minutes"] * rest_lost["residents_2024"]).sum()
+        )
+        * TRIPS * UPTAKE * YEAR_DAYS
+    )  # fmt: skip
+    order = shorter.sort_values("minutes")
+    median = float(
+        np.interp(0.5, (order["residents"].cumsum() / order["residents"].sum()).to_numpy(),
+                  order["minutes"].to_numpy())
+    )  # fmt: skip
+    both = float(longer.loc[longer.index.isin(shorter.index), "residents"].sum())
     if not shorter.index.isin(cells.index).all():
         stop(f"{case_id}: squares of savings_by_cell.parquet missing from population_cells")
     shorter = shorter.join(cells[["far", "in_desert"]])
     shorter_of[b] = shorter
     gross = float((shorter["minutes"] * shorter["residents"]).sum() * TRIPS * UPTAKE * YEAR_DAYS)
     table = float(part.loc[case_id, "residents_minutes_saved_gross"])
-    worst_gap = max(worst_gap, abs(gross - table) / max(1.0, abs(table)))
+    largest_gap = max(largest_gap, abs(gross - table) / max(1.0, abs(table)))
     kinds = routes.loc[lines_of[b], "type"].map(
         {"everyday": "new", "separate": "new", "extension": "extension", "reroute": "reroute"}
     )
@@ -189,7 +216,31 @@ for b, case_id in case_of.items():
                 "share_of_residents_beyond_walk_limit": counts["far"] / total["far"],
                 "residents_shorter_trip_desert_groups": counts["desert"],
                 "share_of_desert_group_residents": counts["desert"] / total["desert"],
-                "residents_longer_trip": float(longer.sum()),
+                "users_a_day_at_the_uptake": counts["all"] * UPTAKE,
+                "residents_shorter_trip_without_reroutes": float(
+                    rest_shorter.loc[
+                        (rest_shorter["minutes"] > 0) & (rest_shorter["minutes"] >= threshold),
+                        "residents",
+                    ].sum()
+                ),
+                "net_minutes_without_reroutes": net_rest,
+                "mean_minutes_saved_where_shorter": float(
+                    (shorter["minutes"] * shorter["residents"]).sum() / shorter["residents"].sum()
+                ),
+                "median_minutes_saved_where_shorter": median,
+                "residents_longer_trip": float(longer["residents"].sum()),
+                "residents_longer_trip_by_at_least_the_threshold": float(
+                    longer.loc[-longer["minutes"] >= threshold, "residents"].sum()
+                ),
+                "mean_minutes_lost_where_longer": float(
+                    (-longer["minutes"] * longer["residents"]).sum() / longer["residents"].sum()
+                )
+                if len(longer)
+                else 0.0,
+                "largest_minutes_lost_in_a_square": float(-longer["minutes"].min())
+                if len(longer)
+                else 0.0,
+                "residents_counted_as_shorter_and_as_longer": both,
             }
         )
 effect = pd.DataFrame(rows)
@@ -215,8 +266,16 @@ for b, case_id in case_of.items():
         + ", ".join(
             f"{e.loc[t, 'residents_shorter_trip_desert_groups']:,.0f}" for t in THRESHOLDS[1:]
         )
-        + f" (of {total['desert']:,.0f}). Residents in squares where a trip gets longer: "
-        f"{one['residents_longer_trip']:,.0f}."
+        + f" (of {total['desert']:,.0f}). Mean saving where shorter "
+        f"{one['mean_minutes_saved_where_shorter']:.2f} minutes per trip (median "
+        f"{one['median_minutes_saved_where_shorter']:.2f}). Residents in squares where a trip gets "
+        f"longer: {one['residents_longer_trip']:,.0f} (by 1 minute or more: "
+        f"{one['residents_longer_trip_by_at_least_the_threshold']:,.0f}; mean "
+        f"{one['mean_minutes_lost_where_longer']:.2f}; in both counts "
+        f"{one['residents_counted_as_shorter_and_as_longer']:,.0f}). Without its reroutes the set "
+        f"nets {one['net_minutes_without_reroutes']:,.0f} person-minutes, and "
+        f"{one['residents_shorter_trip_without_reroutes']:,.0f} residents have a trip shorter by "
+        f"1 minute or more."
     )
     print("  " + sentences[-1])
 
@@ -232,8 +291,10 @@ paths = routes.to_crs(METRIC)
 every_line = [i for ids in lines_of.values() for i in ids]
 x0, y0, x1, y1 = pd.concat([desert.geometry, paths.loc[every_line].geometry]).total_bounds
 pad = 1500.0
+LIST_STEP = 0.023  # height of one row of the list of lines, as a share of the panel
+LIST_SHARE = LIST_STEP * max(len(ids) for ids in lines_of.values()) + 0.02
 kind_text = {"everyday": "new line", "separate": "new line"}
-fig, axes = plt.subplots(1, len(budgets), figsize=(16, 7.0), dpi=150, facecolor="white")
+fig, axes = plt.subplots(1, len(budgets), figsize=(16, 8.0), dpi=150, facecolor="white")
 for ax, b in zip(np.atleast_1d(axes), budgets, strict=True):
     case_id = case_of[b]
     zones.plot(ax=ax, facecolor="#f6f6f6", edgecolor="#c9c9c9", linewidth=0.6, zorder=1)
@@ -245,6 +306,10 @@ for ax, b in zip(np.atleast_1d(axes), budgets, strict=True):
         if len(ids):
             cells.loc[ids].plot(ax=ax, facecolor=step, edgecolor="none", zorder=2)
         floor = upper
+    lost = longer_of[b]
+    lost_ids = lost.index[(-lost["minutes"] >= SAVING_STEPS[0][0]) & lost.index.isin(cells.index)]
+    if len(lost_ids):
+        cells.loc[lost_ids].plot(ax=ax, facecolor=LONGER_COLOUR, edgecolor="none", zorder=2.2)
     desert.dissolve().boundary.plot(ax=ax, color=DESERT_EDGE, linewidth=1.1, zorder=3)
     today.plot(ax=ax, color="#8c8c8c", linewidth=0.6, zorder=4)
     picked = paths.loc[lines_of[b]]
@@ -261,23 +326,27 @@ for ax, b in zip(np.atleast_1d(axes), budgets, strict=True):
         ax.annotate(str(n), (p.x, p.y), ha="center", va="center", fontsize=8.5, color=INK,
                     zorder=10, bbox={"boxstyle": "circle,pad=0.25", "fc": "white",
                                      "ec": LINE_COLOUR, "lw": 1.4})  # fmt: skip
-        ax.text(0.02, 0.015 + 0.034 * (len(picked) - n), f"{n}  {what}, {row['length_km']:.1f} km",
+        ax.text(0.02, 0.01 + LIST_STEP * (len(picked) - n), f"{n}  {what}, {row['length_km']:.1f} km",
                 transform=ax.transAxes, fontsize=7.5, color=INK, zorder=10,
                 path_effects=[pe.withStroke(linewidth=2.5, foreground="white")])  # fmt: skip
     e = effect[(effect["everyday_budget_share"] == b)
                & (effect["minutes_saved_per_trip_at_least"] == 1.0)].iloc[0]  # fmt: skip
     ax.set_title(
-        f"Extra bus-km: {b:.0%} of today's network. {len(picked)} changes\n"
+        f"Extra bus-km: {b:.0%} of today's network "
+        f"({'headline case' if case_id == 'headline' else 'stability case'}). "
+        f"{len(picked)} changes\n"
         f"{e['net_minutes']:,.0f} net person-minutes a year\n"
         f"Trip shorter by 1 minute or more: {e['residents_shorter_trip']:,.0f} residents,\n"
-        f"of whom {e['residents_shorter_trip_beyond_walk_limit']:,.0f} are far from a stop today "
-        f"({e['share_of_residents_beyond_walk_limit']:.0%} of them)",
+        f"{e['residents_shorter_trip_beyond_walk_limit']:,.0f} of them among the "
+        f"{total['far']:,.0f} far from a stop today "
+        f"({e['share_of_residents_beyond_walk_limit']:.0%} of the {total['far']:,.0f})",
         fontsize=9.5,
         color=INK,
         loc="left",
     )
     ax.set_xlim(x0 - pad, x1 + pad)
-    ax.set_ylim(y0 - pad, y1 + pad)
+    # room under the map for the list of lines, so that it covers no desert group
+    ax.set_ylim(y0 - pad - (y1 - y0 + 2 * pad) * LIST_SHARE / (1 - LIST_SHARE), y1 + pad)
     ax.set_aspect("equal")
     ax.set_axis_off()
 labels = ("0.5 to 1", "1 to 2", "2 to 5", "5 or more")
@@ -288,11 +357,17 @@ handles = [
         Patch(facecolor=c, label=f"trip shorter by {t} min")
         for (_lo, c), t in zip(SAVING_STEPS, labels, strict=True)
     ],
+    Patch(
+        facecolor=LONGER_COLOUR,
+        label="trip longer by 0.5 min or more ("
+        + f"{effect.loc[effect['minutes_saved_per_trip_at_least'] == 0.5, 'residents_longer_trip_by_at_least_the_threshold'].max():,.0f}"
+        + " residents)",
+    ),
     Patch(facecolor="none", edgecolor=DESERT_EDGE, label="desert groups (far from a stop today)"),
     Line2D([], [], marker="*", linestyle="none", markersize=11, color=INK, label="stadium"),
 ]
 fig.legend(
-    handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.035), ncol=4, frameon=False,
+    handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.045), ncol=5, frameon=False,
     fontsize=8.5,
 )  # fmt: skip
 TITLE = (
@@ -300,15 +375,17 @@ TITLE = (
     f"candidate lines at three budgets (Run B), and the squares where the average trip gets "
     f"shorter. Low measured uptake ({UPTAKE:.4f}), no growth, one year."
 )
-fig.suptitle(TITLE, fontsize=10.5, color=INK, x=0.01, ha="left")
-fig.text(
-    0.01, 0.012,
-    "Squares count their residents, not users. Residents in squares where a trip gets longer "
-    f"(reroutes): {effect['residents_longer_trip'].max():,.0f}. Bus lines and zone outlines "
-    "© OpenStreetMap contributors (ODbL).",
-    fontsize=8, color="#444444",
-)  # fmt: skip
-fig.tight_layout(rect=(0, 0.11, 1, 0.95))
+fig.suptitle(TITLE, fontsize=10.5, color=INK, x=0.01, y=0.99, ha="left")
+NOTE = (
+    "Squares count their residents, not users. Squares where the trip changes by less than 0.5 "
+    "minutes are not drawn. The 1-minute line of the titles was drawn after the numbers were "
+    "seen; network_effect.csv gives every threshold.\nResidents in squares where a trip gets "
+    f"longer (reroutes): {effect['residents_longer_trip'].max():,.0f}. Many reroutes are costed "
+    "at no bus-km: the set without them is in network_effect.csv. Bus lines and zone outlines "
+    "© OpenStreetMap contributors (ODbL)."
+)
+fig.text(0.01, 0.008, NOTE, fontsize=8, color="#444444")
+fig.tight_layout(rect=(0, 0.1, 1, 0.9))
 fig.savefig(FIGURES / "network_changes.png", dpi=150, facecolor="white")
 print("  figures/network_changes.png written")
 
@@ -316,8 +393,8 @@ print("  figures/network_changes.png written")
 print("Merge tests", flush=True)
 check(
     "the gross minutes saved recomputed here equal chosen_sets.csv for each budget",
-    worst_gap <= TOL,
-    f"largest relative difference {worst_gap:.2e} over {len(case_of)} sets",
+    largest_gap <= TOL,
+    f"largest relative difference {largest_gap:.2e} over {len(case_of)} sets",
 )
 shares = effect[[c for c in effect.columns if c.startswith("share_")]]
 check(
@@ -337,7 +414,13 @@ check(
     bool((part["everyday_cost"] <= part["everyday_budget"] + 1e-6).all()),
     f"largest bus-km over budget {(part['everyday_cost'] - part['everyday_budget']).max():,.0f}",
 )
-texts = [*sentences, TITLE, " ".join(effect.columns), " ".join(h.get_label() for h in handles)]
+texts = [
+    *sentences,
+    TITLE,
+    NOTE,
+    " ".join(effect.columns),
+    " ".join(h.get_label() for h in handles),
+]
 found = [w for w in FORBIDDEN_WORDS if any(re.search(rf"\b{w}\b", t, re.IGNORECASE) for t in texts)]
 check("no sentence, column or label holds a forbidden word", not found, f"found {found}")
 print("All merge tests pass.")

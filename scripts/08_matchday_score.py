@@ -1,6 +1,8 @@
 """Match-day score of every shuttle candidate: what it costs fans, buses and stadium load.
 
 Reads   data/processed/routes.parquet   from 07_routes.py: rows of type "shuttle" only
+        data/processed/detour_paths_by_rule.parquet   from 07b_detour_paths.py: the fastest
+                                        streets of each detour under each main-road timing rule
         config/tangier.yaml             stadium capacity, the pick-up points and their groups
         config/assumptions.yaml         the match-day entries named below
 Writes  data/processed/matchday_scores.parquet
@@ -11,6 +13,8 @@ Writes  data/processed/matchday_scores.parquet
         fans_on_route, extra_min_in, extra_min_out, fan_minutes_lost, buses_pre_match,
         buses_post_match, stadium_buses_per_hour, fans_per_hour_capacity, clearance_minutes,
         extra_bus_km_per_match. There is no set_id: one column per assumption the script reads.
+        path_rule says which streets the route drives in the case: "stored" (the path of
+        routes.parquet) or the rule of the path of detour_paths_by_rule.parquet.
 
 How each number is worked out (docs/plan.md section 6, ticket 11 and the rulings of 8 Dec 2026,
 route_amendments.md section C, including the addition of 20:52)
@@ -19,11 +23,23 @@ route_amendments.md section C, including the addition of 20:52)
   origin_split share of the pick-up point's origin_group, divided equally among the pick-up
   points of that group. The equal division is an ASSUMPTION: no source gives the split inside
   a group.
-* Minutes are re-timed from the kilometres stored with each route, so no path changes: the way
-  in from km_by_road_type, the way out from km_by_road_type_out. When bus_speed_main_road_kmh is
+* Minutes are re-timed from the kilometres stored with each path: the way in from
+  km_by_road_type, the way out from km_by_road_type_out. When bus_speed_main_road_kmh is
   above 0, km on motorway, trunk, primary and secondary roads (and their links) run at that
   speed and every other km at bus_speed_matchday_kmh; when it is 0 every km runs at
   bus_speed_matchday_kmh.
+* The streets of a detour in a case (change of 14 Dec 2026, after the audits of ticket 11,
+  finding 5, and of the route text, finding 9): a detour keeps its pick-up point and its
+  via-points, in their order. Its streets are the fastest of the paths we hold through them:
+  the path of routes.parquet (fastest at one speed on every street) and the paths of
+  detour_paths_by_rule.parquet (fastest with main roads timed faster, one per match-day speed).
+  The one with the shortest trip as the pattern runs it (way in for "in_only", way in + way out
+  for "both_ways") under the case's speeds is driven; ties go to the path of routes.parquet.
+  This is how the direct route of a case is already picked. Before this change a detour kept
+  the path of routes.parquet in every case, so with main roads timed faster its extra minutes
+  were an upper bound. A path whose way in drives a street piece twice in the same direction
+  is not used (the rule of 07_routes.py); that detour keeps the path of routes.parquet and its
+  extra minutes stay an upper bound. With one speed on every street nothing changes.
 * The direct route of a pick-up point in a case: ticket 10 stores one `direct` row per timing
   rule (direct_rule uniform, main_road_11, main_road_15, the last two only when they differ).
   In each case the direct route is the direct row with the shortest round trip (way in + way
@@ -280,6 +296,39 @@ need(
     (routes["km_in"] - shortest_in > -1e-6).all(),
     "a route is shorter on the way in than the direct path at one speed, which is the shortest",
 )
+# The paths of 07b_detour_paths.py: the fastest streets of each detour under each main-road rule.
+ALT_FILE = PROCESSED / "detour_paths_by_rule.parquet"
+if not ALT_FILE.exists():
+    raise SystemExit(f"{ALT_FILE} is missing: run scripts/07b_detour_paths.py first")
+alt_paths = pd.read_parquet(ALT_FILE)
+need(
+    set(alt_paths["route_id"]) == set(detours["route_id"]),
+    "detour_paths_by_rule.parquet does not hold exactly the detours of routes.parquet",
+)
+ALT_RULES = sorted(alt_paths["timing_rule"].unique(), key=lambda r: DIRECT_RULE_ORDER.get(r, 9))
+need(
+    set(ALT_RULES) <= set(DIRECT_RULE_ORDER) - {"uniform"},
+    f"detour_paths_by_rule.parquet has timing rules {ALT_RULES} outside ticket 10's names",
+)
+ALT_COLUMNS = []
+for rule in ALT_RULES:
+    part = alt_paths[(alt_paths["timing_rule"] == rule) & ~alt_paths["drives_street_twice"]]
+    part = part.set_index("route_id")
+    for leg, column in (("in", "km_by_road_type"), ("out", "km_by_road_type_out")):
+        mix = part[column].map(json.loads)
+        routes[f"km_{leg}_{rule}"] = routes["route_id"].map(mix.map(lambda m: sum(m.values())))
+        routes[f"km_{leg}_main_{rule}"] = routes["route_id"].map(
+            mix.map(lambda m: sum(v for k, v in m.items() if k in MAIN_ROAD_TYPES))
+        )
+        ALT_COLUMNS += [f"km_{leg}_{rule}", f"km_{leg}_main_{rule}"]
+print(
+    f"detour_paths_by_rule.parquet: {len(alt_paths)} rows; "
+    + "; ".join(
+        f"{rule}: {int(routes[f'km_in_{rule}'].notna().sum())} of {len(detours)} detours have a "
+        "path to use"
+        for rule in ALT_RULES
+    )
+)
 routes["rule_order"] = routes["direct_rule"].map(DIRECT_RULE_ORDER).fillna(9)
 routes["origin_group"] = routes["pickup"].map(group_of)
 routes["group_points"] = routes["origin_group"].map(points_in_group)
@@ -299,6 +348,24 @@ def score(routes: pd.DataFrame, cases: pd.DataFrame, bus_capacity: float) -> pd.
     speed, fast = t["bus_speed_matchday_kmh"], t["bus_speed_main_road_kmh"]
     t["min_in"] = retime(t["km_in_main"], t["km_in"], speed, fast)
     t["min_out"] = retime(t["km_out_main"], t["km_out"], speed, fast)
+    # The streets a detour drives in the case: the fastest of the paths we hold through its
+    # via-points (see the docstring); ties stay on the path of routes.parquet.
+    t["path_rule"] = "stored"
+    both = (t["pattern"] == "both_ways").to_numpy()
+    for rule in [r for r in ALT_RULES if f"km_in_{r}" in t.columns]:
+        alt_in = retime(t[f"km_in_main_{rule}"], t[f"km_in_{rule}"], speed, fast)
+        alt_out = retime(t[f"km_out_main_{rule}"], t[f"km_out_{rule}"], speed, fast)
+        now = t["min_in"] + np.where(both, t["min_out"], 0.0)
+        new = alt_in + np.where(both, alt_out, 0.0)
+        better = (t[f"km_in_{rule}"].notna() & (new < now - EPS)).to_numpy()
+        for column, value in (
+            ("min_in", alt_in),
+            ("min_out", alt_out),
+            ("km_in", t[f"km_in_{rule}"]),
+            ("km_out", t[f"km_out_{rule}"]),
+        ):
+            t[column] = np.where(better, value, t[column])
+        t["path_rule"] = np.where(better, rule, t["path_rule"])
 
     # The direct route of each pick-up point in each case: the fastest direct round trip.
     d = t[t["pattern"] == "direct"].assign(round_trip=lambda x: x["min_in"] + x["min_out"])
@@ -373,7 +440,7 @@ print(
     )
 )
 
-scores = table[["route_id"] + KEY + OUTPUT_COLUMNS].sort_values(["route_id"] + KEY)
+scores = table[["route_id"] + KEY + OUTPUT_COLUMNS + ["path_rule"]].sort_values(["route_id"] + KEY)
 scores = scores.reset_index(drop=True)
 
 # ---------------------------------------------------------------- 4. merge tests
@@ -452,8 +519,22 @@ for main in entry("bus_speed_main_road_kmh")["values"]:
         if best is None or rank < best[0]:
             best = (rank, d_in, d_out, row)
     _, dmi, dmo, drow = best
-    mi = minutes_by_hand(hand_route["km_by_road_type"], v, main)
-    mo = minutes_by_hand(hand_route["km_by_road_type_out"], v, main)
+    # the streets of the detour: the path of routes.parquet or one of 07b_detour_paths.py,
+    # whichever gives the shortest trip as the pattern runs it; ties stay on the first
+    options = [("stored", hand_route["km_by_road_type"], hand_route["km_by_road_type_out"])]
+    for _, alt in alt_paths[alt_paths["route_id"] == hand_route["route_id"]].iterrows():
+        if not alt["drives_street_twice"]:
+            options.append((alt["timing_rule"], alt["km_by_road_type"], alt["km_by_road_type_out"]))
+    options.sort(key=lambda o: DIRECT_RULE_ORDER.get(o[0], -1))
+    hand_path, hand_trip = None, None
+    for name, mix_in, mix_out in options:
+        trip = minutes_by_hand(mix_in, v, main)
+        if hand_route["pattern"] == "both_ways":
+            trip += minutes_by_hand(mix_out, v, main)
+        if hand_trip is None or trip < hand_trip - EPS:
+            hand_path, hand_trip = (name, mix_in, mix_out), trip
+    mi = minutes_by_hand(hand_path[1], v, main)
+    mo = minutes_by_hand(hand_path[2], v, main)
     extra_in = mi - dmi
     extra_out = mo - dmo
     group = group_of[hand_route["pickup"]]
@@ -463,8 +544,8 @@ for main in entry("bus_speed_main_road_kmh")["values"]:
     trip_h = (mi + mo + 2 * layover) / 60
     pre = fans / arrival_hours * trip_h / bus_capacity
     post = fans / (mid["postmatch_exit_minutes"] / 60) * trip_h / bus_capacity
-    km_in = sum(json.loads(hand_route["km_by_road_type"]).values())
-    km_out = sum(json.loads(hand_route["km_by_road_type_out"]).values())
+    km_in = sum(json.loads(hand_path[1]).values())
+    km_out = sum(json.loads(hand_path[2]).values())
     d_km_in = sum(json.loads(drow["km_by_road_type"]).values())
     d_km_out = sum(json.loads(drow["km_by_road_type_out"]).values())
     km_extra = max(km_in - d_km_in, 0) + max(km_out - d_km_out, 0)
@@ -491,7 +572,11 @@ for main in entry("bus_speed_main_road_kmh")["values"]:
     need(len(selected) == 1, "the by-hand route was not found once in the table")
     got = selected.iloc[0]
     worst = 0.0
-    print(f"  main-road speed {main:g}: direct route {drow['route_id']} ({drow['direct_rule']})")
+    print(
+        f"  main-road speed {main:g}: direct route {drow['route_id']} ({drow['direct_rule']}); "
+        f"the detour drives the path '{hand_path[0]}'"
+    )
+    need(got["path_rule"] == hand_path[0], "by hand and script do not pick the same path")
     for name, value in hand.items():
         gap = (
             0.0 if abs(value) < 1e-9 and abs(got[name]) < 1e-9 else abs(got[name] / value - 1) * 100
@@ -504,6 +589,51 @@ for main in entry("bus_speed_main_road_kmh")["values"]:
     need(worst <= TOLERANCE_PCT, f"by hand and script differ by {worst:.3f}% (limit 1%)")
 print(f"[ok] by hand = script: largest gap {worst_overall:.6f}% (limit {TOLERANCE_PCT}%)")
 
+# 1b. The paths of 07b_detour_paths.py against the scores without them (every detour on the path
+#     of routes.parquet, as before 14 Dec): nothing changes with one speed on every street, no
+#     route gets slower, and the direct routes do not move.
+before = score(routes.drop(columns=ALT_COLUMNS), cases, bus_capacity)
+need(
+    (before[["route_id", "case_id"]].to_numpy() == table[["route_id", "case_id"]].to_numpy()).all(),
+    "the scores with and without the paths of 07b_detour_paths.py are not in the same order",
+)
+extra_now = (table["extra_min_in"] + table["extra_min_out"]).to_numpy()
+extra_before = (before["extra_min_in"] + before["extra_min_out"]).to_numpy()
+one_speed = (table["bus_speed_main_road_kmh"] == 0).to_numpy()
+is_detour = (table["pattern"] != "direct").to_numpy()
+need(
+    (table.loc[one_speed, "path_rule"] == "stored").all()
+    and np.abs(extra_now[one_speed] - extra_before[one_speed]).max() <= EPS,
+    "with one speed on every street a route left the path of routes.parquet",
+)
+need((extra_now <= extra_before + EPS).all(), "a route has more extra minutes with the new paths")
+need(
+    np.abs(extra_now[~is_detour] - extra_before[~is_detour]).max() <= EPS
+    and (table.loc[~is_detour, "path_rule"] == "stored").all(),
+    "a direct row changed with the paths of 07b_detour_paths.py",
+)
+print(
+    f"[ok] paths of 07b_detour_paths.py: with one speed on every street all "
+    f"{int(one_speed.sum())} rows stay on the path of routes.parquet; no route gets slower; the "
+    f"direct rows do not change"
+)
+in_only_rows = (table["pattern"] == "in_only").to_numpy()
+for (v, main), part in table[in_only_rows & ~one_speed].groupby(
+    ["bus_speed_matchday_kmh", "bus_speed_main_road_kmh"]
+):
+    one = part.drop_duplicates("route_id")
+    old = pd.Series(extra_before[one.index], index=one.index)
+    new = one["extra_min_in"] + one["extra_min_out"]
+    limits = entry("detour_limit_minutes")["values"]
+    print(
+        f"     {v:g} km/h, main roads {main:g}: {int((one['path_rule'] != 'stored').sum())} of "
+        f"{len(one)} in_only detours drive a path of 07b_detour_paths.py; extra minutes per fan "
+        f"fall by {(old - new).max():.1f} at most (median {(old - new).median():.1f}); "
+        + "; ".join(
+            f"within {lim:g} minutes: {int((old <= lim).sum())} before, {int((new <= lim).sum())} now"
+            for lim in limits
+        )
+    )
 # 2. Buses needed rises with the shuttle share and falls when bus capacity rises.
 others = [k for k in KEY if k != "shuttle_share"]
 ordered = scores.sort_values(["route_id"] + others + ["shuttle_share"])

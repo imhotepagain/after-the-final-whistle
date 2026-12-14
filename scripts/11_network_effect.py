@@ -395,12 +395,20 @@ print("  figures/network_changes.png written")
 
 # ================================================================ Run A where it picks a detour
 # Among the sets of 10_stress_test.py, Run A picks a detour only in joint cases (spare buses with
-# another timing rule). The map shows the one at the low uptake, so that the conditions and the
-# numbers are those of the report. Nothing is chosen here.
+# another value). The map shows one at the low uptake: the one with the smallest detour cap, then
+# the shortest horizon, a rule set here so that the case is not picked by eye. Nothing is chosen
+# here.
+CASE_WORDS = {
+    "fleet_slack_share=0.1": "10% spare buses",
+    "bus_speed_main_road_kmh=0": "main roads not timed faster",
+    "bus_speed_matchday_kmh=15": "shuttles at 15 km/h",
+    "uptake=middle": "middle uptake",
+    "uptake=high": "high uptake",
+}
 print("Run A where it picks a detour", flush=True)
 bent = chosen[
     (chosen["run"] == "run_a") & (chosen["fans_minutes_lost"] > 0) & (chosen["uptake"] == "low")
-].sort_values(["horizon_days", "detour_cap_minutes"])
+].sort_values(["detour_cap_minutes", "horizon_days", "case_id"])  # smallest cap, then horizon
 DETOUR_SENTENCE = "Run A picks no detour at the low uptake in any case of chosen_sets.csv."
 if len(bent):
     pick = bent.iloc[0]
@@ -443,11 +451,11 @@ if len(bent):
     paths.loc[[i for i in shuttle_ids if i not in detour_ids]].plot(
         ax=ax, color=INK, linewidth=1.2, linestyle=(0, (4, 2)), zorder=5
     )
-    paths.loc[replaced].plot(ax=ax, color=DETOUR_COLOUR, linewidth=1.4, linestyle=(0, (2, 2)), zorder=6)  # fmt: skip
-    paths.loc[line_ids].plot(ax=ax, color="white", linewidth=4.6, zorder=6.5)
-    paths.loc[line_ids].plot(ax=ax, color=LINE_COLOUR, linewidth=2.4, zorder=7)
-    paths.loc[detour_ids].plot(ax=ax, color="white", linewidth=5.2, zorder=7.5)
-    paths.loc[detour_ids].plot(ax=ax, color=DETOUR_COLOUR, linewidth=3.0, zorder=8)
+    paths.loc[replaced].plot(ax=ax, color=DETOUR_COLOUR, linewidth=1.6, linestyle=(0, (2, 2)), zorder=8.5)  # fmt: skip
+    # the lines run where the bent shuttle runs: wide under it, so that both can be seen
+    paths.loc[line_ids].plot(ax=ax, color="white", linewidth=8.0, zorder=6.5)
+    paths.loc[line_ids].plot(ax=ax, color=LINE_COLOUR, linewidth=6.0, zorder=7)
+    paths.loc[detour_ids].plot(ax=ax, color=DETOUR_COLOUR, linewidth=2.2, zorder=8)
     ax.plot(stadium.x, stadium.y, marker="*", markersize=16, color=INK, markeredgecolor="white",
             zorder=9)  # fmt: skip
     bx0, by0, bx1, by1 = paths.loc[shuttle_ids + line_ids + replaced].total_bounds
@@ -470,8 +478,10 @@ if len(bent):
         f"with every shuttle direct net {free['net_minutes']:,.0f}."
     )
     ax.set_title(
-        "Run A where it picks a detour (10% spare buses, main roads not timed faster, "
-        f"{pick['detour_cap_minutes']:g}-minute cap, {pick['horizon_days'] / 365:g} years, low uptake)\n"
+        "Run A where it picks a detour ("
+        + ", ".join(CASE_WORDS.get(w, w) for w in str(pick["case_id"]).split(" + "))
+        + f", {pick['detour_cap_minutes']:g}-minute cap, {pick['horizon_days'] / 365:g} years, "
+        "low uptake)\n"
         f"The bent shuttle adds {av['nearest_detour_minutes_per_fan']:.1f} minutes per fan: fans "
         f"lose {pick['fans_minutes_lost']:,.0f} person-minutes, residents save "
         f"{pick['residents_minutes_saved']:,.0f}, net {pick['net_minutes']:,.0f}\n"
@@ -483,11 +493,11 @@ if len(bent):
     )  # fmt: skip
     fig.legend(
         handles=[
-            Line2D([], [], color=DETOUR_COLOUR, linewidth=3.0, label="shuttle bent through a desert group"),
+            Line2D([], [], color=DETOUR_COLOUR, linewidth=2.2, label="shuttle bent through a desert group"),
             Line2D([], [], color=DETOUR_COLOUR, linewidth=1.4, linestyle=(0, (2, 2)),
                    label="the direct route it replaces"),
             Line2D([], [], color=INK, linewidth=1.2, linestyle=(0, (4, 2)), label="other shuttles, direct"),
-            Line2D([], [], color=LINE_COLOUR, linewidth=2.4, label="everyday lines Run A runs"),
+            Line2D([], [], color=LINE_COLOUR, linewidth=6.0, label="everyday lines Run A runs"),
             Line2D([], [], color="#8c8c8c", linewidth=0.8, label="today's bus lines"),
             *[Patch(facecolor=c, label=f"trip shorter by {t} min")
               for (_lo, c), t in zip(SAVING_STEPS, labels, strict=True)],

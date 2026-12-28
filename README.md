@@ -4,7 +4,7 @@
 
 Team **vastech**, Datathon Data-Territoires 2026 organised by the Haut-Commissariat au Plan (HCP). Theme: *Urbanisation, habitat et mobilité*.
 
-The free shuttles of a big event usually disappear when it ends. Tangier will host World Cup 2030 matches at the Grand Stade, and in 2025 the city already ran free shuttles from several pick-up points to the stadium. At the same time, some districts, mostly on the edge of the city, grew faster than the bus network.
+The free shuttles of a big event usually disappear when it ends. Tangier will host World Cup 2030 matches at the Grand Stade, and in 2025 the city already ran free shuttles from several pick-up points to the stadium. At the same time, some residents, many of them on the edge of the city, live far from any bus stop.
 
 This project asks whether one investment can do both jobs: carry fans to the stadium on match days, then serve those districts every day after the tournament. We put HCP's 2024 census on a 100 m grid, measure how far every resident walks to the nearest bus stop, find the districts where most people are far from a stop, generate candidate shuttle routes and everyday lines through them, and weigh what each option costs fans against the time it saves residents. The baseline (direct shuttles, then nothing) is scored like every other option, and "no detour is worth it" is an answer the method is built to give.
 
@@ -33,9 +33,9 @@ This project asks whether one investment can do both jobs: carry fans to the sta
 |---|---|---|---|
 | A | **Bassim Belcheikh** (team leader) | [@imhotepagain](https://github.com/imhotepagain) | Data and routes: zone boundaries, HCP tables, bus network, candidate routes, match-day score, network effect. Owns the repository, the submission and the report. |
 | B | **Salim Hamine** | [@salimhamine](https://github.com/salimhamine) | Population and maps: the 100 m population grid scaled to HCP 2024, hexagon features, the maps and the dashboard. |
-| C | **Abdessamad Bouibes** | [@abdessamadbouibes](https://github.com/abdessamadbouibes) | Analysis and scores: walking access, desert rule and clustering, daily score, stress test. Also the team's **bias auditor**: he reviews every pull request from parts A and B for choices that lean toward our own hypothesis. |
+| C | **Abdessamad Bouibes** | [@abdessamadbouibes](https://github.com/abdessamadbouibes) | Analysis and scores: walking access, desert rule and clustering, daily score, stress test. Also the team's **bias auditor**, assigned to check parts A and B for choices that lean toward our own hypothesis. |
 
-So that nobody audits their own work, Bassim does the bias check on part C. Whoever merges a pull request is the reviewer, never the author. The full team rules are in [docs/team-rules.md](docs/team-rules.md); who does what, day by day, is in [docs/plan.md](docs/plan.md) §4.
+So that nobody audits their own work, the bias check on part C is assigned to Bassim. In practice most pull requests were merged without a teammate's review on GitHub; the method audits were done by AI agents (see [Limits](#limits)). The full team rules are in [docs/team-rules.md](docs/team-rules.md); who does what, day by day, is in [docs/plan.md](docs/plan.md) §4.
 
 ---
 
@@ -66,13 +66,13 @@ A written rule, fixed before any result, groups neighbouring hexagons where at l
 **4. The 2030 projects change walking access little.**
 Line 19 and the planned rapid-bus line bring only 4,435 more residents within 500 m of a stop, because both run along roads that already have stops. (This counts where stops are, not how often buses come.)
 
-**5. We found no case where bending a shuttle beats running the line on its own.**
+**5. We found no case where bending a shuttle beats running the line on its own, and our model could not have found one on minutes alone.**
 Over 5,881 candidate lines, with the selection programme solved 324 times per level:
 - In the 28 cases that change one assumption at a time, the fleet and per-route limits removed every detour before it could be weighed.
-- In 8 joint cases with 10% spare buses, one detour (through desert group 7, 13.3 extra minutes per fan) is chosen in 15 of 72 solves. Over 5 years its line saves residents more minutes than the detour costs fans, but a direct shuttle plus lines chosen freely always does better.
+- In 8 joint cases with 10% spare buses, one detour (through desert group 7) is chosen in 15 of 72 solves. It adds 9.3 to 13.3 minutes per fan, depending on how streets are timed. Over 5 years its line saves residents more minutes than the detour costs fans. Direct shuttles with lines chosen freely always net more, but that holds by construction: the model gives a detour nothing that a line run on its own would not also give.
 - Changes to today's network chosen by the same programme net about **470,000 person-minutes a year** for 2% more bus-km. That is small (about 1,290 minutes a day for the whole city) and half of it comes from one reroute our tables cost at nothing.
 
-In short: **the case for keeping World Cup shuttles as everyday lines is not that the shuttle should detour; it is that the city can add a few well-placed lines on its own budget.**
+In short: **the results do not support detouring the shuttles, and the gains we find from changing today's network are small.** The lines the programme picks are an output of our settings, not a proposal.
 
 ---
 
@@ -103,7 +103,7 @@ OpenStreetMap ───┘          (03)                       (04)             
 6. **Selection.** One objective, net person-minutes (residents' minutes saved − fans' minutes lost − today's passengers' minutes lost), under limits on fans' extra minutes, fleet and budget. Four levels are solved side by side: the usual approach (0 by definition), Run A (shuttle detours and their lines), direct shuttles with lines chosen freely, and Run B (any change to today's network).
 7. **Stress test.** Every result is re-solved in 28 one-at-a-time cases and 8 joint cases, at three detour caps (5, 10, 15 min) and three horizons (30 days, 1 year, 5 years).
 
-Every uncertain number lives in [config/assumptions.yaml](config/assumptions.yaml) with its range and source, and was fixed before the results it drives were seen. Where we changed something after seeing a result, the report says so.
+Every uncertain number lives in [config/assumptions.yaml](config/assumptions.yaml) with its range and source. The route settings were fixed before any route was scored; the main correction made after seeing results (how detours are timed, 14 December) is described in the report, §6.
 
 ---
 
@@ -274,7 +274,7 @@ The [report](reports/report.md) §7 lists every limit; the main ones:
 | [reports/report.md](reports/report.md) / [rapport.md](reports/rapport.md) | Final report, English and French |
 | [docs/plan.md](docs/plan.md) | Plan of the week: approach, who does what, routes and how we judge them |
 | [docs/spec.md](docs/spec.md) | Full method, beyond the datathon week |
-| [docs/audit.md](docs/audit.md) | Method audit: 40 findings and how each was handled |
+| [docs/audit.md](docs/audit.md) | Method audit: 40 findings on the method |
 | [docs/why-detour.md](docs/why-detour.md) | Does detouring the shuttles add anything over direct shuttles plus everyday lines? |
 | [docs/pitch-routes.md](docs/pitch-routes.md) | Route results as told in the pitch |
 | [docs/bus-data-check.md](docs/bus-data-check.md) | OpenStreetMap lines checked against the operator's list |
